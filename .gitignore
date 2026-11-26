@@ -1,0 +1,24 @@
+# Secrets & local environment files (NEVER commit)
+.env
+.env.*
+!.env.example
+.shared.env
+*.env.local
+*.key
+*.pem
+*.sig
+*.dump
+
+# Python & test artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+tests/*.tmp.json
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
