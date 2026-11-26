@@ -1,602 +1,549 @@
-Postgres 16 is outside the supported range and receives compatibility support only. Upgrade to Postgres 17 or newer.
-Acquiring database migration lock...
-[
-  {
-    "updatedAt": "2026-11-26T16:26:56.371Z",
-    "createdAt": "2026-11-26T16:23:03.956Z",
-    "id": "cZClfDYNDhkQUcEN",
-    "name": "Orchestrate Agency Milestone Gatekeeper",
-    "description": "Registers agency deliverable milestones with locked single approver and revision caps via /webhook/p08/submit-milestone and n8n Form p08/submit-milestone-form, starts SLA timers via Sub-WF 1, and emails tokenized client feedback links.",
-    "active": true,
-    "isArchived": false,
-    "nodes": [
-      {
-        "id": "6b34e97c-28c8-488a-b661-69c08210e860",
-        "name": "Receive Milestone Submission Webhook",
-        "type": "n8n-nodes-base.webhook",
-        "typeVersion": 2.2,
-        "position": [
-          0,
-          288
-        ],
-        "parameters": {
-          "httpMethod": "POST",
-          "path": "p08/submit-milestone",
-          "authentication": "none",
-          "responseMode": "responseNode"
-        },
-        "webhookId": "7259f86e-1142-4c7e-b38f-25089e88960e"
+{
+  "name": "[Agency Approval Gate] 1. Milestone Gatekeeper",
+  "description": "Registers agency deliverable milestones with locked single approver and revision caps via /webhook/p08/submit-milestone and n8n Form p08/submit-milestone-form, starts SLA timers via Sub-WF 1, and emails tokenized client feedback links.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "6b34e97c-28c8-488a-b661-69c08210e860",
+      "name": "Receive Milestone Submission Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        288
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "p08/submit-milestone",
+        "authentication": "none",
+        "responseMode": "responseNode"
       },
-      {
-        "id": "e855ee67-e8f6-4be8-b24f-388b0c249b36",
-        "name": "Validate Milestone Submission Payload",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          224,
-          288
-        ],
-        "parameters": {
-          "mode": "manual",
-          "includeOtherFields": false,
-          "assignments": {
-            "assignments": [
-              {
-                "id": "val",
-                "name": "validation",
-                "type": "object",
-                "value": "={{ (() => { const body = $('Receive Milestone Submission Webhook').item.json.body || $('Receive Milestone Submission Webhook').item.json || {}; const errors = []; const projectCode = String(body.project_code || '').trim(); const milestoneCode = String(body.milestone_code || '').trim(); const title = String(body.title || '').trim(); const deliverableUrl = String(body.deliverable_url || '').trim(); const submittedBy = String(body.submitted_by || 'pm.lead@agency.local').trim(); const maxRoundsOverride = body.max_rounds !== undefined && body.max_rounds !== null && String(body.max_rounds).trim() !== '' ? Number(body.max_rounds) : -1; const envTestSecs = Number($env.P08_SLA_TEST_MODE_SECONDS || 0); const rawTestSecs = body.test_mode_seconds !== undefined && body.test_mode_seconds !== null && String(body.test_mode_seconds).trim() !== '' ? Number(body.test_mode_seconds) : envTestSecs; const testModeSeconds = Number.isInteger(rawTestSecs) && rawTestSecs > 0 ? rawTestSecs : 0; if (!projectCode) errors.push({ field: 'project_code', issue: 'required non-empty string' }); if (!milestoneCode) errors.push({ field: 'milestone_code', issue: 'required non-empty string' }); if (!title) errors.push({ field: 'title', issue: 'required non-empty string' }); if (!deliverableUrl) errors.push({ field: 'deliverable_url', issue: 'required non-empty URL string' }); return { valid: errors.length === 0, project_code: projectCode, milestone_code: milestoneCode, title, deliverable_url: deliverableUrl, submitted_by: submittedBy, max_rounds_override: Number.isInteger(maxRoundsOverride) && maxRoundsOverride >= 0 ? maxRoundsOverride : -1, test_mode_seconds: testModeSeconds, details: errors, requiredSchema: { project_code: 'string (seeded in proj08_agency.projects)', milestone_code: 'string (unique)', title: 'string', deliverable_url: 'string', submitted_by: 'email (optional)', max_rounds: 'integer >= 0 (optional override)', test_mode_seconds: 'integer >= 0 (optional fast-SLA test drill)' } }; })() }}"
-              }
-            ]
-          }
+      "webhookId": "7259f86e-1142-4c7e-b38f-25089e88960e"
+    },
+    {
+      "id": "e855ee67-e8f6-4be8-b24f-388b0c249b36",
+      "name": "Validate Milestone Submission Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        288
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "val",
+              "name": "validation",
+              "type": "object",
+              "value": "={{ (() => { const body = $('Receive Milestone Submission Webhook').item.json.body || $('Receive Milestone Submission Webhook').item.json || {}; const errors = []; const projectCode = String(body.project_code || '').trim(); const milestoneCode = String(body.milestone_code || '').trim(); const title = String(body.title || '').trim(); const deliverableUrl = String(body.deliverable_url || '').trim(); const submittedBy = String(body.submitted_by || 'pm.lead@agency.local').trim(); const maxRoundsOverride = body.max_rounds !== undefined && body.max_rounds !== null && String(body.max_rounds).trim() !== '' ? Number(body.max_rounds) : -1; const envTestSecs = Number($env.P08_SLA_TEST_MODE_SECONDS || 0); const rawTestSecs = body.test_mode_seconds !== undefined && body.test_mode_seconds !== null && String(body.test_mode_seconds).trim() !== '' ? Number(body.test_mode_seconds) : envTestSecs; const testModeSeconds = Number.isInteger(rawTestSecs) && rawTestSecs > 0 ? rawTestSecs : 0; if (!projectCode) errors.push({ field: 'project_code', issue: 'required non-empty string' }); if (!milestoneCode) errors.push({ field: 'milestone_code', issue: 'required non-empty string' }); if (!title) errors.push({ field: 'title', issue: 'required non-empty string' }); if (!deliverableUrl) errors.push({ field: 'deliverable_url', issue: 'required non-empty URL string' }); return { valid: errors.length === 0, project_code: projectCode, milestone_code: milestoneCode, title, deliverable_url: deliverableUrl, submitted_by: submittedBy, max_rounds_override: Number.isInteger(maxRoundsOverride) && maxRoundsOverride >= 0 ? maxRoundsOverride : -1, test_mode_seconds: testModeSeconds, details: errors, requiredSchema: { project_code: 'string (seeded in proj08_agency.projects)', milestone_code: 'string (unique)', title: 'string', deliverable_url: 'string', submitted_by: 'email (optional)', max_rounds: 'integer >= 0 (optional override)', test_mode_seconds: 'integer >= 0 (optional fast-SLA test drill)' } }; })() }}"
+            }
+          ]
         }
-      },
-      {
-        "id": "37353f01-f533-4e96-a83b-e9ef49b25bfd",
-        "name": "Is Milestone Submission Valid",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          448,
-          288
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ $('Validate Milestone Submission Payload').item.json.validation.valid }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "71a58b91-63e6-4564-804b-0ae17910b7b8",
-        "name": "Register Milestone and SLA Timer",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          672,
-          192
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "WITH proj AS (SELECT id, project_code, client_name, project_name, approver_name, approver_email, pm_email, account_lead_email, max_rounds, hourly_rate, overage_flat_fee FROM proj08_agency.projects WHERE project_code = $1::text LIMIT 1), ins_ms AS (INSERT INTO proj08_agency.deliverable_milestones (milestone_code, project_id, project_code, title, deliverable_url, approver_email, max_rounds, revision_count, feedback_token, status, submitted_by, metadata) SELECT $2::text, p.id, p.project_code, $3::text, $4::text, p.approver_email, CASE WHEN $6::integer >= 0 THEN $6::integer ELSE p.max_rounds END, 0, md5($2::text || ':' || p.approver_email || ':' || clock_timestamp()::text), 'AWAITING_CLIENT_FEEDBACK', $5::text, jsonb_build_object('parent_execution_id', $8::text, 'test_mode_seconds', $7::integer) FROM proj p ON CONFLICT (milestone_code) DO NOTHING RETURNING id, milestone_code, project_id, project_code, title, deliverable_url, approver_email, max_rounds, revision_count, feedback_token, status, TRUE AS is_new_registration), ms AS (SELECT id, milestone_code, project_id, project_code, title, deliverable_url, approver_email, max_rounds, revision_count, feedback_token, status, is_new_registration FROM ins_ms UNION ALL SELECT m.id, m.milestone_code, m.project_id, m.project_code, m.title, m.deliverable_url, m.approver_email, m.max_rounds, m.revision_count, m.feedback_token, m.status, FALSE AS is_new_registration FROM proj08_agency.deliverable_milestones m JOIN proj p ON p.id = m.project_id WHERE m.milestone_code = $2::text AND NOT EXISTS (SELECT 1 FROM ins_ms) LIMIT 1), ins_sla AS (INSERT INTO proj08_agency.sla_timers (milestone_id, milestone_code, approver_email, account_lead_email, started_at, reminder_24h_at, warning_48h_at, breach_72h_at, escalation_stage, sla_status, test_mode_seconds) SELECT m.id, m.milestone_code, m.approver_email, p.account_lead_email, NOW(), CASE WHEN $7::integer > 0 THEN NOW() + make_interval(secs => GREATEST(1, FLOOR($7::integer / 3.0)::integer)) ELSE NOW() + INTERVAL '24 hours' END, CASE WHEN $7::integer > 0 THEN NOW() + make_interval(secs => GREATEST(2, FLOOR(($7::integer * 2) / 3.0)::integer)) ELSE NOW() + INTERVAL '48 hours' END, CASE WHEN $7::integer > 0 THEN NOW() + make_interval(secs => GREATEST(3, $7::integer)) ELSE NOW() + INTERVAL '72 hours' END, 'ACTIVE', 'RUNNING', NULLIF($7::integer, 0) FROM ms m JOIN proj p ON p.id = m.project_id ON CONFLICT (milestone_id) DO NOTHING RETURNING id, milestone_id, sla_status, reminder_24h_at, warning_48h_at, breach_72h_at, test_mode_seconds), sla AS (SELECT id, milestone_id, sla_status, reminder_24h_at, warning_48h_at, breach_72h_at, test_mode_seconds FROM ins_sla UNION ALL SELECT s.id, s.milestone_id, s.sla_status, s.reminder_24h_at, s.warning_48h_at, s.breach_72h_at, s.test_mode_seconds FROM proj08_agency.sla_timers s JOIN ms m ON m.id = s.milestone_id WHERE NOT EXISTS (SELECT 1 FROM ins_sla) LIMIT 1) SELECT m.id AS milestone_id, m.milestone_code, m.project_code, p.client_name, p.project_name, m.title, m.deliverable_url, p.approver_name, m.approver_email, p.pm_email, p.account_lead_email, m.max_rounds, m.revision_count, m.feedback_token, m.status, m.is_new_registration, to_char(p.hourly_rate, 'FM999999990.00') AS hourly_rate_str, to_char(p.overage_flat_fee, 'FM999999990.00') AS overage_flat_fee_str, s.id AS sla_timer_id, s.sla_status, s.reminder_24h_at, s.warning_48h_at, s.breach_72h_at, s.test_mode_seconds FROM ms m JOIN proj p ON p.id = m.project_id JOIN sla s ON s.milestone_id = m.id",
+      }
+    },
+    {
+      "id": "37353f01-f533-4e96-a83b-e9ef49b25bfd",
+      "name": "Is Milestone Submission Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        288
+      ],
+      "parameters": {
+        "conditions": {
           "options": {
-            "queryReplacement": "={{ [$('Validate Milestone Submission Payload').item.json.validation.project_code, $('Validate Milestone Submission Payload').item.json.validation.milestone_code, $('Validate Milestone Submission Payload').item.json.validation.title, $('Validate Milestone Submission Payload').item.json.validation.deliverable_url, $('Validate Milestone Submission Payload').item.json.validation.submitted_by, $('Validate Milestone Submission Payload').item.json.validation.max_rounds_override, $('Validate Milestone Submission Payload').item.json.validation.test_mode_seconds, String($execution.id)] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "alwaysOutputData": true,
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "68b54f39-55e7-43d6-a8fa-f4717f7bc475",
-        "name": "Is Project Found in Registry",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          896,
-          96
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ Boolean($('Register Milestone and SLA Timer').item.json.milestone_id) }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "68aa5d79-0f1a-45ee-81f4-75630420f8f6",
-        "name": "Initialize SLA Tracking via Sub-WF 1",
-        "type": "n8n-nodes-base.executeWorkflow",
-        "typeVersion": 1.4,
-        "position": [
-          1168,
-          128
-        ],
-        "parameters": {
-          "source": "database",
-          "workflowId": {
-            "__rl": true,
-            "mode": "id",
-            "value": "SlTDCDhO78qGwvKE"
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
           },
-          "mode": "once",
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate Milestone Submission Payload').item.json.validation.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "71a58b91-63e6-4564-804b-0ae17910b7b8",
+      "name": "Register Milestone and SLA Timer",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        672,
+        192
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH proj AS (SELECT id, project_code, client_name, project_name, approver_name, approver_email, pm_email, account_lead_email, max_rounds, hourly_rate, overage_flat_fee FROM proj08_agency.projects WHERE project_code = $1::text LIMIT 1), ins_ms AS (INSERT INTO proj08_agency.deliverable_milestones (milestone_code, project_id, project_code, title, deliverable_url, approver_email, max_rounds, revision_count, feedback_token, status, submitted_by, metadata) SELECT $2::text, p.id, p.project_code, $3::text, $4::text, p.approver_email, CASE WHEN $6::integer >= 0 THEN $6::integer ELSE p.max_rounds END, 0, md5($2::text || ':' || p.approver_email || ':' || clock_timestamp()::text), 'AWAITING_CLIENT_FEEDBACK', $5::text, jsonb_build_object('parent_execution_id', $8::text, 'test_mode_seconds', $7::integer) FROM proj p ON CONFLICT (milestone_code) DO NOTHING RETURNING id, milestone_code, project_id, project_code, title, deliverable_url, approver_email, max_rounds, revision_count, feedback_token, status, TRUE AS is_new_registration), ms AS (SELECT id, milestone_code, project_id, project_code, title, deliverable_url, approver_email, max_rounds, revision_count, feedback_token, status, is_new_registration FROM ins_ms UNION ALL SELECT m.id, m.milestone_code, m.project_id, m.project_code, m.title, m.deliverable_url, m.approver_email, m.max_rounds, m.revision_count, m.feedback_token, m.status, FALSE AS is_new_registration FROM proj08_agency.deliverable_milestones m JOIN proj p ON p.id = m.project_id WHERE m.milestone_code = $2::text AND NOT EXISTS (SELECT 1 FROM ins_ms) LIMIT 1), ins_sla AS (INSERT INTO proj08_agency.sla_timers (milestone_id, milestone_code, approver_email, account_lead_email, started_at, reminder_24h_at, warning_48h_at, breach_72h_at, escalation_stage, sla_status, test_mode_seconds) SELECT m.id, m.milestone_code, m.approver_email, p.account_lead_email, NOW(), CASE WHEN $7::integer > 0 THEN NOW() + make_interval(secs => GREATEST(1, FLOOR($7::integer / 3.0)::integer)) ELSE NOW() + INTERVAL '24 hours' END, CASE WHEN $7::integer > 0 THEN NOW() + make_interval(secs => GREATEST(2, FLOOR(($7::integer * 2) / 3.0)::integer)) ELSE NOW() + INTERVAL '48 hours' END, CASE WHEN $7::integer > 0 THEN NOW() + make_interval(secs => GREATEST(3, $7::integer)) ELSE NOW() + INTERVAL '72 hours' END, 'ACTIVE', 'RUNNING', NULLIF($7::integer, 0) FROM ms m JOIN proj p ON p.id = m.project_id ON CONFLICT (milestone_id) DO NOTHING RETURNING id, milestone_id, sla_status, reminder_24h_at, warning_48h_at, breach_72h_at, test_mode_seconds), sla AS (SELECT id, milestone_id, sla_status, reminder_24h_at, warning_48h_at, breach_72h_at, test_mode_seconds FROM ins_sla UNION ALL SELECT s.id, s.milestone_id, s.sla_status, s.reminder_24h_at, s.warning_48h_at, s.breach_72h_at, s.test_mode_seconds FROM proj08_agency.sla_timers s JOIN ms m ON m.id = s.milestone_id WHERE NOT EXISTS (SELECT 1 FROM ins_sla) LIMIT 1) SELECT m.id AS milestone_id, m.milestone_code, m.project_code, p.client_name, p.project_name, m.title, m.deliverable_url, p.approver_name, m.approver_email, p.pm_email, p.account_lead_email, m.max_rounds, m.revision_count, m.feedback_token, m.status, m.is_new_registration, to_char(p.hourly_rate, 'FM999999990.00') AS hourly_rate_str, to_char(p.overage_flat_fee, 'FM999999990.00') AS overage_flat_fee_str, s.id AS sla_timer_id, s.sla_status, s.reminder_24h_at, s.warning_48h_at, s.breach_72h_at, s.test_mode_seconds FROM ms m JOIN proj p ON p.id = m.project_id JOIN sla s ON s.milestone_id = m.id",
+        "options": {
+          "queryReplacement": "={{ [$('Validate Milestone Submission Payload').item.json.validation.project_code, $('Validate Milestone Submission Payload').item.json.validation.milestone_code, $('Validate Milestone Submission Payload').item.json.validation.title, $('Validate Milestone Submission Payload').item.json.validation.deliverable_url, $('Validate Milestone Submission Payload').item.json.validation.submitted_by, $('Validate Milestone Submission Payload').item.json.validation.max_rounds_override, $('Validate Milestone Submission Payload').item.json.validation.test_mode_seconds, String($execution.id)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "68b54f39-55e7-43d6-a8fa-f4717f7bc475",
+      "name": "Is Project Found in Registry",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "conditions": {
           "options": {
-            "waitForSubWorkflow": true
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
           },
-          "workflowInputs": {
-            "mappingMode": "defineBelow",
-            "value": {
-              "milestone_code": "={{ $('Register Milestone and SLA Timer').item.json.milestone_code }}",
-              "trigger_source": "parent_submit_milestone"
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($('Register Milestone and SLA Timer').item.json.milestone_id) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "68aa5d79-0f1a-45ee-81f4-75630420f8f6",
+      "name": "Initialize SLA Tracking via Sub-WF 1",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1168,
+        128
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__SUB1_WORKFLOW_ID__"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "milestone_code": "={{ $('Register Milestone and SLA Timer').item.json.milestone_code }}",
+            "trigger_source": "parent_submit_milestone"
+          },
+          "schema": [
+            {
+              "id": "milestone_code",
+              "displayName": "milestone_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
             },
-            "schema": [
-              {
-                "id": "milestone_code",
-                "displayName": "milestone_code",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "canBeUsedToMatch": true,
-                "type": "string"
-              },
-              {
-                "id": "trigger_source",
-                "displayName": "trigger_source",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "canBeUsedToMatch": true,
-                "type": "string"
-              }
-            ]
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "14e17d8b-42d1-4f4b-bf65-5763dfa0f72d",
-        "name": "Email Client Tokenized Feedback Link",
-        "type": "n8n-nodes-base.emailSend",
-        "typeVersion": 2.1,
-        "position": [
-          1392,
-          128
-        ],
-        "parameters": {
-          "operation": "send",
-          "fromEmail": "agency-gatekeeper@agency.local",
-          "toEmail": "={{ $('Register Milestone and SLA Timer').item.json.approver_email }}",
-          "subject": "={{ 'Action Required (72h SLA): Review Milestone ' + $('Register Milestone and SLA Timer').item.json.milestone_code + ' — ' + $('Register Milestone and SLA Timer').item.json.title }}",
-          "emailFormat": "html",
-          "html": "={{ '<p>Hello ' + $('Register Milestone and SLA Timer').item.json.approver_name + ',</p><p>Deliverable milestone <strong>' + $('Register Milestone and SLA Timer').item.json.milestone_code + '</strong> (' + $('Register Milestone and SLA Timer').item.json.title + ') for <strong>' + $('Register Milestone and SLA Timer').item.json.project_name + '</strong> is ready for review.</p><p><strong>Deliverable Preview:</strong> <a href=\"' + $('Register Milestone and SLA Timer').item.json.deliverable_url + '\">' + $('Register Milestone and SLA Timer').item.json.deliverable_url + '</a></p><ul><li><strong>Locked Single Approver:</strong> ' + $('Register Milestone and SLA Timer').item.json.approver_email + ' (submissions from other addresses are blocked)</li><li><strong>Included Revision Rounds:</strong> ' + $('Register Milestone and SLA Timer').item.json.max_rounds + ' (additional rounds incur a $' + $('Register Milestone and SLA Timer').item.json.overage_flat_fee_str + ' USD Change Order at $' + $('Register Milestone and SLA Timer').item.json.hourly_rate_str + '/hr)</li><li><strong>Feedback SLA Deadline:</strong> 72 hours (24h reminder / 48h warning / 72h queue-pause)</li></ul><p><strong>Submit Consolidated Feedback Form:</strong> <a href=\"http://localhost:5678/form/p08/client-feedback-form?milestone_code=' + $('Register Milestone and SLA Timer').item.json.milestone_code + '&feedback_token=' + $('Register Milestone and SLA Timer').item.json.feedback_token + '\">Open Feedback Form</a><br/><strong>Token:</strong> <code>' + $('Register Milestone and SLA Timer').item.json.feedback_token + '</code><br/><strong>API Webhook:</strong> <code>POST http://localhost:5678/webhook/p08/client-feedback</code></p>' }}",
-          "options": {
-            "appendAttribution": false
-          }
-        },
-        "credentials": {
-          "smtp": {
-            "id": "cred_shared_smtp_01",
-            "name": "Shared Mailpit SMTP"
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 2,
-        "waitBetweenTries": 1000,
-        "onError": "continueRegularOutput",
-        "webhookId": "8314bef0-6b42-4753-8108-40c623ca7746"
-      },
-      {
-        "id": "93953b43-2eb6-47bd-b295-95d2818e367a",
-        "name": "Notify Sink Milestone Registered",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          1616,
-          128
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'milestone_submitted', project: 'proj08_agency', milestone_id: $('Register Milestone and SLA Timer').item.json.milestone_id, milestone_code: $('Register Milestone and SLA Timer').item.json.milestone_code, project_code: $('Register Milestone and SLA Timer').item.json.project_code, title: $('Register Milestone and SLA Timer').item.json.title, approver_email: $('Register Milestone and SLA Timer').item.json.approver_email, max_rounds: $('Register Milestone and SLA Timer').item.json.max_rounds, sla_timer_id: $('Register Milestone and SLA Timer').item.json.sla_timer_id, breach_72h_at: $('Register Milestone and SLA Timer').item.json.breach_72h_at, parent_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
-          "options": {
-            "timeout": 6000
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "fab5d7bd-4ed7-4b5d-8267-25920b0110d1",
-        "name": "Respond Milestone Registered",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1840,
-          128
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: true, is_new_registration: $('Register Milestone and SLA Timer').item.json.is_new_registration, milestone_id: $('Register Milestone and SLA Timer').item.json.milestone_id, milestone_code: $('Register Milestone and SLA Timer').item.json.milestone_code, project_code: $('Register Milestone and SLA Timer').item.json.project_code, title: $('Register Milestone and SLA Timer').item.json.title, approver_email: $('Register Milestone and SLA Timer').item.json.approver_email, max_rounds: $('Register Milestone and SLA Timer').item.json.max_rounds, revision_count: $('Register Milestone and SLA Timer').item.json.revision_count, status: $('Register Milestone and SLA Timer').item.json.status, feedback_token: $('Register Milestone and SLA Timer').item.json.feedback_token, feedback_form_url: 'http://localhost:5678/form/p08/client-feedback-form?milestone_code=' + $('Register Milestone and SLA Timer').item.json.milestone_code + '&feedback_token=' + $('Register Milestone and SLA Timer').item.json.feedback_token, feedback_webhook_url: 'http://localhost:5678/webhook/p08/client-feedback', sla_timer_id: $('Register Milestone and SLA Timer').item.json.sla_timer_id, sla_status: $('Register Milestone and SLA Timer').item.json.sla_status, reminder_24h_at: $('Register Milestone and SLA Timer').item.json.reminder_24h_at, warning_48h_at: $('Register Milestone and SLA Timer').item.json.warning_48h_at, breach_72h_at: $('Register Milestone and SLA Timer').item.json.breach_72h_at, parent_execution_id: String($execution.id), sla_execution_id: $('Initialize SLA Tracking via Sub-WF 1').item.json.sla_execution_id || '' }) }}",
-          "options": {
-            "responseCode": 200
-          }
+            {
+              "id": "trigger_source",
+              "displayName": "trigger_source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ]
         }
       },
-      {
-        "id": "d431779d-b8a1-4deb-9474-131a35f0ac53",
-        "name": "Respond Project Not Found",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1280,
-          192
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'project_not_found', message: 'Project code not found in proj08_agency.projects', project_code: $('Validate Milestone Submission Payload').item.json.validation.project_code }) }}",
-          "options": {
-            "responseCode": 404
-          }
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "14e17d8b-42d1-4f4b-bf65-5763dfa0f72d",
+      "name": "Email Client Tokenized Feedback Link",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1392,
+        128
+      ],
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "agency-gatekeeper@agency.local",
+        "toEmail": "={{ $('Register Milestone and SLA Timer').item.json.approver_email }}",
+        "subject": "={{ 'Action Required (72h SLA): Review Milestone ' + $('Register Milestone and SLA Timer').item.json.milestone_code + ' — ' + $('Register Milestone and SLA Timer').item.json.title }}",
+        "emailFormat": "html",
+        "html": "={{ '<p>Hello ' + $('Register Milestone and SLA Timer').item.json.approver_name + ',</p><p>Deliverable milestone <strong>' + $('Register Milestone and SLA Timer').item.json.milestone_code + '</strong> (' + $('Register Milestone and SLA Timer').item.json.title + ') for <strong>' + $('Register Milestone and SLA Timer').item.json.project_name + '</strong> is ready for review.</p><p><strong>Deliverable Preview:</strong> <a href=\"' + $('Register Milestone and SLA Timer').item.json.deliverable_url + '\">' + $('Register Milestone and SLA Timer').item.json.deliverable_url + '</a></p><ul><li><strong>Locked Single Approver:</strong> ' + $('Register Milestone and SLA Timer').item.json.approver_email + ' (submissions from other addresses are blocked)</li><li><strong>Included Revision Rounds:</strong> ' + $('Register Milestone and SLA Timer').item.json.max_rounds + ' (additional rounds incur a $' + $('Register Milestone and SLA Timer').item.json.overage_flat_fee_str + ' USD Change Order at $' + $('Register Milestone and SLA Timer').item.json.hourly_rate_str + '/hr)</li><li><strong>Feedback SLA Deadline:</strong> 72 hours (24h reminder / 48h warning / 72h queue-pause)</li></ul><p><strong>Submit Consolidated Feedback Form:</strong> <a href=(($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + \"/form/p08/client-feedback-form?milestone_code=' + $('Register Milestone and SLA Timer').item.json.milestone_code + '&feedback_token=' + $('Register Milestone and SLA Timer').item.json.feedback_token + '\")>Open Feedback Form</a><br/><strong>Token:</strong> <code>' + $('Register Milestone and SLA Timer').item.json.feedback_token + '</code><br/><strong>API Webhook:</strong> <code>POST ' + ($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/client-feedback</code></p>' }}",
+        "options": {
+          "appendAttribution": false
         }
       },
-      {
-        "id": "7488a577-417e-42da-bc94-205085423355",
-        "name": "Respond Milestone Validation Error",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          672,
-          384
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Invalid milestone submission payload', details: $('Validate Milestone Submission Payload').item.json.validation.details, request_schema: $('Validate Milestone Submission Payload').item.json.validation.requiredSchema }) }}",
-          "options": {
-            "responseCode": 400
-          }
+      "credentials": {
+        "smtp": {
+          "name": "SMTP"
         }
       },
-      {
-        "id": "05fe1d8f-c0bf-458e-a59b-ca099ce5ad5a",
-        "name": "Respond Milestone Registration DB Error",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          896,
-          288
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'database_error', message: String($json.error || 'Failed to register milestone and SLA timer'), execution_id: String($execution.id) }) }}",
-          "options": {
-            "responseCode": 500
-          }
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput",
+      "webhookId": "8314bef0-6b42-4753-8108-40c623ca7746"
+    },
+    {
+      "id": "93953b43-2eb6-47bd-b295-95d2818e367a",
+      "name": "Notify Sink Milestone Registered",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1616,
+        128
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'milestone_submitted', project: 'proj08_agency', milestone_id: $('Register Milestone and SLA Timer').item.json.milestone_id, milestone_code: $('Register Milestone and SLA Timer').item.json.milestone_code, project_code: $('Register Milestone and SLA Timer').item.json.project_code, title: $('Register Milestone and SLA Timer').item.json.title, approver_email: $('Register Milestone and SLA Timer').item.json.approver_email, max_rounds: $('Register Milestone and SLA Timer').item.json.max_rounds, sla_timer_id: $('Register Milestone and SLA Timer').item.json.sla_timer_id, breach_72h_at: $('Register Milestone and SLA Timer').item.json.breach_72h_at, parent_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+        "options": {
+          "timeout": 6000
         }
       },
-      {
-        "id": "98c0e99d-1e30-4951-b5b7-bab642b73e57",
-        "name": "Internal PM Milestone Submission Form",
-        "type": "n8n-nodes-base.formTrigger",
-        "typeVersion": 2.6,
-        "position": [
-          0,
-          608
-        ],
-        "parameters": {
-          "authentication": "none",
-          "formTitle": "Submit Deliverable Milestone for Client Review",
-          "formDescription": "Registers a milestone with locked single approver, revision cap, and 72h SLA countdown.",
-          "responseMode": "onReceived",
-          "formFields": {
-            "values": [
-              {
-                "fieldLabel": "Project Code",
-                "fieldName": "project_code",
-                "fieldType": "text",
-                "placeholder": "PRJ-ACME-2026",
-                "requiredField": true
-              },
-              {
-                "fieldLabel": "Milestone Code",
-                "fieldName": "milestone_code",
-                "fieldType": "text",
-                "placeholder": "MS-HOMEPAGE-V1",
-                "requiredField": true
-              },
-              {
-                "fieldLabel": "Deliverable Title",
-                "fieldName": "title",
-                "fieldType": "text",
-                "placeholder": "Homepage High-Fidelity Design",
-                "requiredField": true
-              },
-              {
-                "fieldLabel": "Deliverable Preview URL",
-                "fieldName": "deliverable_url",
-                "fieldType": "text",
-                "placeholder": "https://preview.agency.local/acme/homepage-v1",
-                "requiredField": true
-              },
-              {
-                "fieldLabel": "Submitted By (PM Email)",
-                "fieldName": "submitted_by",
-                "fieldType": "email",
-                "placeholder": "pm.lead@agency.local",
-                "requiredField": true
-              }
-            ]
-          },
-          "options": {
-            "path": "p08/submit-milestone-form",
-            "appendAttribution": false,
-            "buttonLabel": "Register Milestone & Send Client Link"
-          }
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "fab5d7bd-4ed7-4b5d-8267-25920b0110d1",
+      "name": "Respond Milestone Registered",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1840,
+        128
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, is_new_registration: $('Register Milestone and SLA Timer').item.json.is_new_registration, milestone_id: $('Register Milestone and SLA Timer').item.json.milestone_id, milestone_code: $('Register Milestone and SLA Timer').item.json.milestone_code, project_code: $('Register Milestone and SLA Timer').item.json.project_code, title: $('Register Milestone and SLA Timer').item.json.title, approver_email: $('Register Milestone and SLA Timer').item.json.approver_email, max_rounds: $('Register Milestone and SLA Timer').item.json.max_rounds, revision_count: $('Register Milestone and SLA Timer').item.json.revision_count, status: $('Register Milestone and SLA Timer').item.json.status, feedback_token: $('Register Milestone and SLA Timer').item.json.feedback_token, feedback_form_url: (($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/form/p08/client-feedback-form?milestone_code=') + $('Register Milestone and SLA Timer').item.json.milestone_code + '&feedback_token=' + $('Register Milestone and SLA Timer').item.json.feedback_token, feedback_webhook_url: (($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/client-feedback'), sla_timer_id: $('Register Milestone and SLA Timer').item.json.sla_timer_id, sla_status: $('Register Milestone and SLA Timer').item.json.sla_status, reminder_24h_at: $('Register Milestone and SLA Timer').item.json.reminder_24h_at, warning_48h_at: $('Register Milestone and SLA Timer').item.json.warning_48h_at, breach_72h_at: $('Register Milestone and SLA Timer').item.json.breach_72h_at, parent_execution_id: String($execution.id), sla_execution_id: $('Initialize SLA Tracking via Sub-WF 1').item.json.sla_execution_id || '' }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "d431779d-b8a1-4deb-9474-131a35f0ac53",
+      "name": "Respond Project Not Found",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1280,
+        192
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'project_not_found', message: 'Project code not found in proj08_agency.projects', project_code: $('Validate Milestone Submission Payload').item.json.validation.project_code }) }}",
+        "options": {
+          "responseCode": 404
+        }
+      }
+    },
+    {
+      "id": "7488a577-417e-42da-bc94-205085423355",
+      "name": "Respond Milestone Validation Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        384
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Invalid milestone submission payload', details: $('Validate Milestone Submission Payload').item.json.validation.details, request_schema: $('Validate Milestone Submission Payload').item.json.validation.requiredSchema }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "05fe1d8f-c0bf-458e-a59b-ca099ce5ad5a",
+      "name": "Respond Milestone Registration DB Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        288
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'database_error', message: String($json.error || 'Failed to register milestone and SLA timer'), execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 500
+        }
+      }
+    },
+    {
+      "id": "98c0e99d-1e30-4951-b5b7-bab642b73e57",
+      "name": "Internal PM Milestone Submission Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        608
+      ],
+      "parameters": {
+        "authentication": "none",
+        "formTitle": "Submit Deliverable Milestone for Client Review",
+        "formDescription": "Registers a milestone with locked single approver, revision cap, and 72h SLA countdown.",
+        "responseMode": "onReceived",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Project Code",
+              "fieldName": "project_code",
+              "fieldType": "text",
+              "placeholder": "PRJ-ACME-2026",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Milestone Code",
+              "fieldName": "milestone_code",
+              "fieldType": "text",
+              "placeholder": "MS-HOMEPAGE-V1",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Deliverable Title",
+              "fieldName": "title",
+              "fieldType": "text",
+              "placeholder": "Homepage High-Fidelity Design",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Deliverable Preview URL",
+              "fieldName": "deliverable_url",
+              "fieldType": "text",
+              "placeholder": "https://preview.agency.local/acme/homepage-v1",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Submitted By (PM Email)",
+              "fieldName": "submitted_by",
+              "fieldType": "email",
+              "placeholder": "pm.lead@agency.local",
+              "requiredField": true
+            }
+          ]
         },
-        "webhookId": "ced6a886-86c7-4eb7-9808-6a549c6de79c"
+        "options": {
+          "path": "p08/submit-milestone-form",
+          "appendAttribution": false,
+          "buttonLabel": "Register Milestone & Send Client Link"
+        }
       },
-      {
-        "id": "2c000963-4ab7-47db-81de-5540abe0c782",
-        "name": "Forward PM Form to Submit Milestone Webhook",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          224,
-          608
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "http://127.0.0.1:5678/webhook/p08/submit-milestone",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ project_code: $json.project_code, milestone_code: $json.milestone_code, title: $json.title, deliverable_url: $json.deliverable_url, submitted_by: $json.submitted_by }) }}",
-          "options": {
-            "timeout": 15000,
+      "webhookId": "ced6a886-86c7-4eb7-9808-6a549c6de79c"
+    },
+    {
+      "id": "2c000963-4ab7-47db-81de-5540abe0c782",
+      "name": "Forward PM Form to Submit Milestone Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        608
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.N8N_INTERNAL_URL || $env.N8N_BASE_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/submit-milestone' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ project_code: $json.project_code, milestone_code: $json.milestone_code, title: $json.title, deliverable_url: $json.deliverable_url, submitted_by: $json.submitted_by }) }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
             "response": {
-              "response": {
-                "fullResponse": true,
-                "neverError": true,
-                "responseFormat": "json"
-              }
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
             }
           }
-        },
-        "onError": "continueRegularOutput"
-      }
-    ],
-    "connections": {
-      "Receive Milestone Submission Webhook": {
-        "main": [
-          [
-            {
-              "node": "Validate Milestone Submission Payload",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Validate Milestone Submission Payload": {
-        "main": [
-          [
-            {
-              "node": "Is Milestone Submission Valid",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is Milestone Submission Valid": {
-        "main": [
-          [
-            {
-              "node": "Register Milestone and SLA Timer",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond Milestone Validation Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Register Milestone and SLA Timer": {
-        "main": [
-          [
-            {
-              "node": "Is Project Found in Registry",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond Milestone Registration DB Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is Project Found in Registry": {
-        "main": [
-          [
-            {
-              "node": "Initialize SLA Tracking via Sub-WF 1",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond Project Not Found",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Initialize SLA Tracking via Sub-WF 1": {
-        "main": [
-          [
-            {
-              "node": "Email Client Tokenized Feedback Link",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Email Client Tokenized Feedback Link": {
-        "main": [
-          [
-            {
-              "node": "Notify Sink Milestone Registered",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Notify Sink Milestone Registered": {
-        "main": [
-          [
-            {
-              "node": "Respond Milestone Registered",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Internal PM Milestone Submission Form": {
-        "main": [
-          [
-            {
-              "node": "Forward PM Form to Submit Milestone Webhook",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      }
-    },
-    "settings": {
-      "executionOrder": "v1",
-      "availableInMCP": true,
-      "errorWorkflow": "uwiFeLx2h9zAyJ6m"
-    },
-    "staticData": null,
-    "meta": {
-      "aiBuilderAssisted": true,
-      "builderVariant": "mcp"
-    },
-    "nodeGroups": [
-      {
-        "id": "0f9c12df-7f84-4ef1-8cc7-7e6d53884037",
-        "name": "Dispatch Client Feedback Link",
-        "nodeIds": [
-          "68aa5d79-0f1a-45ee-81f4-75630420f8f6",
-          "14e17d8b-42d1-4f4b-bf65-5763dfa0f72d",
-          "93953b43-2eb6-47bd-b295-95d2818e367a",
-          "fab5d7bd-4ed7-4b5d-8267-25920b0110d1"
-        ],
-        "description": "Initializes Sub-WF 1 SLA tracking, emails tokenized feedback link via Mailpit, notifies sink, and returns 200."
-      }
-    ],
-    "pinData": null,
-    "versionId": "c30688e2-5263-4b86-81e0-6fd3c09c5ee2",
-    "activeVersionId": "c30688e2-5263-4b86-81e0-6fd3c09c5ee2",
-    "versionCounter": 2,
-    "triggerCount": 2,
-    "sourceWorkflowId": null,
-    "tags": [
-      {
-        "updatedAt": "2026-11-26T06:45:38.169Z",
-        "createdAt": "2026-11-26T06:45:38.169Z",
-        "id": "abAJemiiMhRhEBAb",
-        "name": "orchestrator"
-      },
-      {
-        "updatedAt": "2026-11-26T08:04:46.536Z",
-        "createdAt": "2026-11-26T08:04:46.536Z",
-        "id": "syOhMIpXDzF6XjV7",
-        "name": "parent"
-      },
-      {
-        "updatedAt": "2026-11-26T16:17:04.813Z",
-        "createdAt": "2026-11-26T16:17:04.813Z",
-        "id": "qk8UzX7jBlrTx5tq",
-        "name": "proj08"
-      },
-      {
-        "updatedAt": "2026-11-26T16:17:04.828Z",
-        "createdAt": "2026-11-26T16:17:04.828Z",
-        "id": "3oljuDW0ElVxb65M",
-        "name": "agency-sla"
-      }
-    ],
-    "shared": [
-      {
-        "updatedAt": "2026-11-26T16:23:03.956Z",
-        "createdAt": "2026-11-26T16:23:03.956Z",
-        "role": "workflow:owner",
-        "workflowId": "cZClfDYNDhkQUcEN",
-        "projectId": "xijPJHRZH6z7wTq3",
-        "project": {
-          "updatedAt": "2026-11-26T02:47:41.107Z",
-          "createdAt": "2026-11-26T02:19:55.645Z",
-          "id": "xijPJHRZH6z7wTq3",
-          "name": "ameer hamza <ameerhamza.ec+10@gmail.com>",
-          "type": "personal",
-          "icon": null,
-          "description": null,
-          "customTelemetryTags": [],
-          "creatorId": "8820c1ff-f529-4ec8-8c96-81b320d0ac54"
         }
-      }
-    ],
-    "versionMetadata": {
-      "name": "Initial version",
-      "description": "Created with 14 nodes: Receive Milestone Submission Webhook, Validate Milestone Submission Payload, Is Milestone Submission Valid, Register Milestone and SLA Timer, Is Project Found in Registry and 9 more"
+      },
+      "onError": "continueRegularOutput"
     }
+  ],
+  "connections": {
+    "Receive Milestone Submission Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Milestone Submission Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Milestone Submission Payload": {
+      "main": [
+        [
+          {
+            "node": "Is Milestone Submission Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Milestone Submission Valid": {
+      "main": [
+        [
+          {
+            "node": "Register Milestone and SLA Timer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Milestone Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Register Milestone and SLA Timer": {
+      "main": [
+        [
+          {
+            "node": "Is Project Found in Registry",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Milestone Registration DB Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Project Found in Registry": {
+      "main": [
+        [
+          {
+            "node": "Initialize SLA Tracking via Sub-WF 1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Project Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initialize SLA Tracking via Sub-WF 1": {
+      "main": [
+        [
+          {
+            "node": "Email Client Tokenized Feedback Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Client Tokenized Feedback Link": {
+      "main": [
+        [
+          {
+            "node": "Notify Sink Milestone Registered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sink Milestone Registered": {
+      "main": [
+        [
+          {
+            "node": "Respond Milestone Registered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Internal PM Milestone Submission Form": {
+      "main": [
+        [
+          {
+            "node": "Forward PM Form to Submit Milestone Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "__SUB3_WORKFLOW_ID__"
+  },
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "nodeGroups": [
+    {
+      "id": "0f9c12df-7f84-4ef1-8cc7-7e6d53884037",
+      "name": "Dispatch Client Feedback Link",
+      "nodeIds": [
+        "68aa5d79-0f1a-45ee-81f4-75630420f8f6",
+        "14e17d8b-42d1-4f4b-bf65-5763dfa0f72d",
+        "93953b43-2eb6-47bd-b295-95d2818e367a",
+        "fab5d7bd-4ed7-4b5d-8267-25920b0110d1"
+      ],
+      "description": "Initializes Sub-WF 1 SLA tracking, emails tokenized feedback link via Mailpit, notifies sink, and returns 200."
+    }
+  ],
+  "pinData": null,
+  "sourceWorkflowId": null,
+  "tags": [
+    {
+      "name": "agency-approval-gate"
+    },
+    {
+      "name": "parent"
+    }
+  ],
+  "versionMetadata": {
+    "name": "Initial version",
+    "description": "Created with 14 nodes: Receive Milestone Submission Webhook, Validate Milestone Submission Payload, Is Milestone Submission Valid, Register Milestone and SLA Timer, Is Project Found in Registry and 9 more"
   }
-]
+}

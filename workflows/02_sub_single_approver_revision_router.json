@@ -1,1448 +1,1386 @@
-Postgres 16 is outside the supported range and receives compatibility support only. Upgrade to Postgres 17 or newer.
-Acquiring database migration lock...
-[
-  {
-    "updatedAt": "2026-11-26T16:26:54.123Z",
-    "createdAt": "2026-11-26T16:23:01.124Z",
-    "id": "yvwcJKwmX1s8EnAS",
-    "name": "Enforce Single Approver and Route Revisions",
-    "description": "Handles /webhook/p08/client-feedback and n8n Form p08/client-feedback-form. Blocks unauthorized emails with 403, issues Gotenberg Approval Receipt PDFs on approval, tracks revision rounds, and invokes Sub-WF 3 when caps are exceeded.",
-    "active": true,
-    "isArchived": false,
-    "nodes": [
-      {
-        "id": "46289843-4cc0-4411-a3f3-de8d5aff479a",
-        "name": "Receive Client Feedback Webhook",
-        "type": "n8n-nodes-base.webhook",
-        "typeVersion": 2.2,
-        "position": [
-          0,
-          752
-        ],
-        "parameters": {
-          "httpMethod": "POST",
-          "path": "p08/client-feedback",
-          "authentication": "none",
-          "responseMode": "responseNode"
-        },
-        "webhookId": "01c55327-367b-41a4-9965-ab298a104e6e"
+{
+  "name": "[Agency Approval Gate] 3. Single-Approver Revision Router",
+  "description": "Handles /webhook/p08/client-feedback and n8n Form p08/client-feedback-form. Blocks unauthorized emails with 403, issues Gotenberg Approval Receipt PDFs on approval, tracks revision rounds, and invokes Sub-WF 3 when caps are exceeded.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "46289843-4cc0-4411-a3f3-de8d5aff479a",
+      "name": "Receive Client Feedback Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        752
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "p08/client-feedback",
+        "authentication": "none",
+        "responseMode": "responseNode"
       },
-      {
-        "id": "cf3ed50d-c782-42a7-be60-b3c818078b3a",
-        "name": "Validate Client Feedback Payload",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          224,
-          752
-        ],
-        "parameters": {
-          "mode": "manual",
-          "includeOtherFields": false,
-          "assignments": {
-            "assignments": [
-              {
-                "id": "val",
-                "name": "validation",
-                "type": "object",
-                "value": "={{ (() => { const body = $('Receive Client Feedback Webhook').item.json.body || $('Receive Client Feedback Webhook').item.json || {}; const errors = []; const msCode = String(body.milestone_code || '').trim(); const token = String(body.feedback_token || '').trim(); const email = String(body.submitter_email || '').trim().toLowerCase(); const decision = String(body.decision || '').trim(); const summary = String(body.feedback_summary || body.notes || '').trim(); const extraHours = Number(body.extra_hours || 0); if (!msCode) errors.push({ field: 'milestone_code', issue: 'required non-empty string' }); if (!token) errors.push({ field: 'feedback_token', issue: 'required non-empty feedback token' }); if (!email || !email.includes('@')) errors.push({ field: 'submitter_email', issue: 'valid email required' }); if (!['Approved', 'Changes Requested'].includes(decision)) errors.push({ field: 'decision', issue: 'must be Approved or Changes Requested' }); return { valid: errors.length === 0, milestone_code: msCode, feedback_token: token, submitter_email: email, decision, feedback_summary: summary, extra_hours: Number.isFinite(extraHours) && extraHours > 0 ? extraHours : 0, details: errors, requiredSchema: { milestone_code: 'string', feedback_token: 'string', submitter_email: 'email', decision: 'Approved | Changes Requested', feedback_summary: 'string (optional)', extra_hours: 'number (optional)' } }; })() }}"
-              }
-            ]
-          }
+      "webhookId": "01c55327-367b-41a4-9965-ab298a104e6e"
+    },
+    {
+      "id": "cf3ed50d-c782-42a7-be60-b3c818078b3a",
+      "name": "Validate Client Feedback Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        752
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "val",
+              "name": "validation",
+              "type": "object",
+              "value": "={{ (() => { const body = $('Receive Client Feedback Webhook').item.json.body || $('Receive Client Feedback Webhook').item.json || {}; const errors = []; const msCode = String(body.milestone_code || '').trim(); const token = String(body.feedback_token || '').trim(); const email = String(body.submitter_email || '').trim().toLowerCase(); const decision = String(body.decision || '').trim(); const summary = String(body.feedback_summary || body.notes || '').trim(); const extraHours = Number(body.extra_hours || 0); if (!msCode) errors.push({ field: 'milestone_code', issue: 'required non-empty string' }); if (!token) errors.push({ field: 'feedback_token', issue: 'required non-empty feedback token' }); if (!email || !email.includes('@')) errors.push({ field: 'submitter_email', issue: 'valid email required' }); if (!['Approved', 'Changes Requested'].includes(decision)) errors.push({ field: 'decision', issue: 'must be Approved or Changes Requested' }); return { valid: errors.length === 0, milestone_code: msCode, feedback_token: token, submitter_email: email, decision, feedback_summary: summary, extra_hours: Number.isFinite(extraHours) && extraHours > 0 ? extraHours : 0, details: errors, requiredSchema: { milestone_code: 'string', feedback_token: 'string', submitter_email: 'email', decision: 'Approved | Changes Requested', feedback_summary: 'string (optional)', extra_hours: 'number (optional)' } }; })() }}"
+            }
+          ]
         }
-      },
-      {
-        "id": "4ec11619-471f-4299-a13a-47cba8c9459a",
-        "name": "Is Feedback Payload Valid",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          448,
-          752
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ $('Validate Client Feedback Payload').item.json.validation.valid }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "fc71650b-1c97-43b2-b003-af5190b4b51e",
-        "name": "Lookup Milestone and Single Approver",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          672,
-          656
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "SELECT m.id AS milestone_id, m.milestone_code, m.project_code, m.title AS milestone_title, m.deliverable_url, m.approver_email, m.max_rounds, m.revision_count, m.feedback_token, m.status AS milestone_status, p.client_name, p.project_name, p.approver_name, p.pm_email, p.account_lead_email, to_char(p.hourly_rate, 'FM999999990.00') AS hourly_rate_str, to_char(p.overage_flat_fee, 'FM999999990.00') AS overage_flat_fee_str FROM proj08_agency.deliverable_milestones m JOIN proj08_agency.projects p ON p.id = m.project_id WHERE m.milestone_code = $1::text LIMIT 1",
+      }
+    },
+    {
+      "id": "4ec11619-471f-4299-a13a-47cba8c9459a",
+      "name": "Is Feedback Payload Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        752
+      ],
+      "parameters": {
+        "conditions": {
           "options": {
-            "queryReplacement": "={{ [$('Validate Client Feedback Payload').item.json.validation.milestone_code] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "alwaysOutputData": true,
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "dbb1024d-7a7b-4efc-bb0f-3c07c46aa35a",
-        "name": "Is Milestone Found",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          896,
-          576
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ Boolean($('Lookup Milestone and Single Approver').item.json.milestone_id) }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "084a3208-6c54-4d95-a0bd-96087ad2b2a2",
-        "name": "Is Authorized Single Approver",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          1120,
-          480
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ $('Validate Client Feedback Payload').item.json.validation.submitter_email === String($('Lookup Milestone and Single Approver').item.json.approver_email || '').trim().toLowerCase() && $('Validate Client Feedback Payload').item.json.validation.feedback_token === String($('Lookup Milestone and Single Approver').item.json.feedback_token || '').trim() }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "f0e91d5d-6379-4965-a530-63259c46a588",
-        "name": "Is Decision Approved",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          1504,
-          384
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ $('Validate Client Feedback Payload').item.json.validation.decision }}",
-                "operator": {
-                  "type": "string",
-                  "operation": "equals"
-                },
-                "rightValue": "Approved"
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "4d403719-98c8-4ade-9585-9b1b112820ea",
-        "name": "Mark Milestone Approved in Postgres",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          1872,
-          192
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "WITH upd_ms AS (UPDATE proj08_agency.deliverable_milestones SET status = 'APPROVED', approved_at = NOW(), approved_by = $2::text, updated_at = NOW() WHERE id = $1::bigint RETURNING id, milestone_code, project_code, title, approver_email, revision_count, max_rounds, status, approved_at, approved_by), upd_sla AS (UPDATE proj08_agency.sla_timers SET sla_status = 'COMPLETED', escalation_stage = 'COMPLETED', updated_at = NOW() WHERE milestone_id = $1::bigint RETURNING id), ins_rev AS (INSERT INTO proj08_agency.revision_cycles (milestone_id, milestone_code, round_number, submitter_email, is_authorized_approver, decision, feedback_summary, action_taken, metadata) SELECT u.id, u.milestone_code, u.revision_count, $2::text, TRUE, 'Approved', $3::text, 'APPROVED_RECEIPT_ISSUED', jsonb_build_object('router_execution_id', $4::text) FROM upd_ms u RETURNING id AS revision_cycle_id) SELECT u.*, r.revision_cycle_id FROM upd_ms u JOIN ins_rev r ON TRUE",
-          "options": {
-            "queryReplacement": "={{ [$('Lookup Milestone and Single Approver').item.json.milestone_id, $('Validate Client Feedback Payload').item.json.validation.submitter_email, $('Validate Client Feedback Payload').item.json.validation.feedback_summary || 'Final milestone sign-off approved', String($execution.id)] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "98b09f67-5ae9-4485-97f6-cfa1d42f5879",
-        "name": "Build Approval Receipt HTML",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          2096,
-          128
-        ],
-        "parameters": {
-          "mode": "runOnceForAllItems",
-          "language": "javaScript",
-          "jsCode": "const ms = $('Lookup Milestone and Single Approver').first().json;\nconst app = $('Mark Milestone Approved in Postgres').first().json;\nconst val = $('Validate Client Feedback Payload').first().json.validation;\nconst esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nlet html = '<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>';\nhtml += 'body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:36px;line-height:1.5;}';\nhtml += 'h1{color:#065f46;border-bottom:3px solid #10b981;padding-bottom:10px;margin-bottom:8px;}';\nhtml += '.badge{background:#ecfdf5;border:1px solid #6ee7b7;padding:14px;border-radius:6px;margin:16px 0;}';\nhtml += 'table{width:100%;border-collapse:collapse;margin-top:16px;}';\nhtml += 'th,td{border:1px solid #cbd5e1;padding:10px;text-align:left;}';\nhtml += 'th{background:#f1f5f9;width:36%;}';\nhtml += '.footer{margin-top:26px;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:10px;}';\nhtml += '</style></head><body>';\nhtml += '<h1>FORMAL MILESTONE APPROVAL RECEIPT</h1>';\nhtml += '<div class=\"badge\"><strong>Status:</strong> APPROVED (Final Deliverable Sign-Off Recorded)<br/>';\nhtml += '<strong>Approved At (UTC):</strong> ' + esc(app.approved_at) + '<br/>';\nhtml += '<strong>Audit Execution ID:</strong> ' + esc($execution.id) + '</div>';\nhtml += '<p>This document certifies that the designated single approver has formally approved the deliverable milestone listed below.</p>';\nhtml += '<table>';\nhtml += '<tr><th>Client</th><td>' + esc(ms.client_name) + '</td></tr>';\nhtml += '<tr><th>Project</th><td>' + esc(ms.project_code) + ' — ' + esc(ms.project_name) + '</td></tr>';\nhtml += '<tr><th>Milestone</th><td>' + esc(ms.milestone_code) + ' — ' + esc(ms.milestone_title) + '</td></tr>';\nhtml += '<tr><th>Deliverable URL</th><td>' + esc(ms.deliverable_url) + '</td></tr>';\nhtml += '<tr><th>Designated Approver</th><td>' + esc(ms.approver_name) + ' (' + esc(app.approved_by) + ')</td></tr>';\nhtml += '<tr><th>Revision Rounds Used</th><td>' + esc(app.revision_count) + ' / ' + esc(app.max_rounds) + '</td></tr>';\nhtml += '<tr><th>Approval Notes</th><td>' + esc(val.feedback_summary || 'Approved as delivered') + '</td></tr>';\nhtml += '</table>';\nhtml += '<div class=\"footer\">Generated deterministically by n8n Agency SLA & Revision-Cap Gatekeeper ($0/mo Gotenberg Chromium PDF Engine).</div>';\nhtml += '</body></html>';\nconst htmlBin = await this.helpers.prepareBinaryData(Buffer.from(html, 'utf8'), 'index.html', 'text/html');\nhtmlBin.fileName = 'index.html';\nhtmlBin.fileExtension = 'html';\nhtmlBin.mimeType = 'text/html';\nreturn [{ json: { milestone_id: app.id, milestone_code: app.milestone_code }, binary: { index_html: htmlBin } }];"
-        }
-      },
-      {
-        "id": "de150b43-944b-4e55-87bf-5630342c1516",
-        "name": "Render Approval Receipt PDF",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          2320,
-          128
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_GOTENBERG_URL || 'http://gotenberg:3000') + '/forms/chromium/convert/html' }}",
-          "sendBody": true,
-          "contentType": "multipart-form-data",
-          "bodyParameters": {
-            "parameters": [
-              {
-                "parameterType": "formBinaryData",
-                "name": "files",
-                "inputDataFieldName": "index_html"
-              }
-            ]
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
           },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate Client Feedback Payload').item.json.validation.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "fc71650b-1c97-43b2-b003-af5190b4b51e",
+      "name": "Lookup Milestone and Single Approver",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        672,
+        656
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT m.id AS milestone_id, m.milestone_code, m.project_code, m.title AS milestone_title, m.deliverable_url, m.approver_email, m.max_rounds, m.revision_count, m.feedback_token, m.status AS milestone_status, p.client_name, p.project_name, p.approver_name, p.pm_email, p.account_lead_email, to_char(p.hourly_rate, 'FM999999990.00') AS hourly_rate_str, to_char(p.overage_flat_fee, 'FM999999990.00') AS overage_flat_fee_str FROM proj08_agency.deliverable_milestones m JOIN proj08_agency.projects p ON p.id = m.project_id WHERE m.milestone_code = $1::text LIMIT 1",
+        "options": {
+          "queryReplacement": "={{ [$('Validate Client Feedback Payload').item.json.validation.milestone_code] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "dbb1024d-7a7b-4efc-bb0f-3c07c46aa35a",
+      "name": "Is Milestone Found",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        576
+      ],
+      "parameters": {
+        "conditions": {
           "options": {
-            "timeout": 30000,
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($('Lookup Milestone and Single Approver').item.json.milestone_id) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "084a3208-6c54-4d95-a0bd-96087ad2b2a2",
+      "name": "Is Authorized Single Approver",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        480
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate Client Feedback Payload').item.json.validation.submitter_email === String($('Lookup Milestone and Single Approver').item.json.approver_email || '').trim().toLowerCase() && $('Validate Client Feedback Payload').item.json.validation.feedback_token === String($('Lookup Milestone and Single Approver').item.json.feedback_token || '').trim() }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "f0e91d5d-6379-4965-a530-63259c46a588",
+      "name": "Is Decision Approved",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1504,
+        384
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate Client Feedback Payload').item.json.validation.decision }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "Approved"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "4d403719-98c8-4ade-9585-9b1b112820ea",
+      "name": "Mark Milestone Approved in Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1872,
+        192
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH upd_ms AS (UPDATE proj08_agency.deliverable_milestones SET status = 'APPROVED', approved_at = NOW(), approved_by = $2::text, updated_at = NOW() WHERE id = $1::bigint RETURNING id, milestone_code, project_code, title, approver_email, revision_count, max_rounds, status, approved_at, approved_by), upd_sla AS (UPDATE proj08_agency.sla_timers SET sla_status = 'COMPLETED', escalation_stage = 'COMPLETED', updated_at = NOW() WHERE milestone_id = $1::bigint RETURNING id), ins_rev AS (INSERT INTO proj08_agency.revision_cycles (milestone_id, milestone_code, round_number, submitter_email, is_authorized_approver, decision, feedback_summary, action_taken, metadata) SELECT u.id, u.milestone_code, u.revision_count, $2::text, TRUE, 'Approved', $3::text, 'APPROVED_RECEIPT_ISSUED', jsonb_build_object('router_execution_id', $4::text) FROM upd_ms u RETURNING id AS revision_cycle_id) SELECT u.*, r.revision_cycle_id FROM upd_ms u JOIN ins_rev r ON TRUE",
+        "options": {
+          "queryReplacement": "={{ [$('Lookup Milestone and Single Approver').item.json.milestone_id, $('Validate Client Feedback Payload').item.json.validation.submitter_email, $('Validate Client Feedback Payload').item.json.validation.feedback_summary || 'Final milestone sign-off approved', String($execution.id)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "98b09f67-5ae9-4485-97f6-cfa1d42f5879",
+      "name": "Build Approval Receipt HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2096,
+        128
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const ms = $('Lookup Milestone and Single Approver').first().json;\nconst app = $('Mark Milestone Approved in Postgres').first().json;\nconst val = $('Validate Client Feedback Payload').first().json.validation;\nconst esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nlet html = '<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>';\nhtml += 'body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:36px;line-height:1.5;}';\nhtml += 'h1{color:#065f46;border-bottom:3px solid #10b981;padding-bottom:10px;margin-bottom:8px;}';\nhtml += '.badge{background:#ecfdf5;border:1px solid #6ee7b7;padding:14px;border-radius:6px;margin:16px 0;}';\nhtml += 'table{width:100%;border-collapse:collapse;margin-top:16px;}';\nhtml += 'th,td{border:1px solid #cbd5e1;padding:10px;text-align:left;}';\nhtml += 'th{background:#f1f5f9;width:36%;}';\nhtml += '.footer{margin-top:26px;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:10px;}';\nhtml += '</style></head><body>';\nhtml += '<h1>FORMAL MILESTONE APPROVAL RECEIPT</h1>';\nhtml += '<div class=\"badge\"><strong>Status:</strong> APPROVED (Final Deliverable Sign-Off Recorded)<br/>';\nhtml += '<strong>Approved At (UTC):</strong> ' + esc(app.approved_at) + '<br/>';\nhtml += '<strong>Audit Execution ID:</strong> ' + esc($execution.id) + '</div>';\nhtml += '<p>This document certifies that the designated single approver has formally approved the deliverable milestone listed below.</p>';\nhtml += '<table>';\nhtml += '<tr><th>Client</th><td>' + esc(ms.client_name) + '</td></tr>';\nhtml += '<tr><th>Project</th><td>' + esc(ms.project_code) + ' — ' + esc(ms.project_name) + '</td></tr>';\nhtml += '<tr><th>Milestone</th><td>' + esc(ms.milestone_code) + ' — ' + esc(ms.milestone_title) + '</td></tr>';\nhtml += '<tr><th>Deliverable URL</th><td>' + esc(ms.deliverable_url) + '</td></tr>';\nhtml += '<tr><th>Designated Approver</th><td>' + esc(ms.approver_name) + ' (' + esc(app.approved_by) + ')</td></tr>';\nhtml += '<tr><th>Revision Rounds Used</th><td>' + esc(app.revision_count) + ' / ' + esc(app.max_rounds) + '</td></tr>';\nhtml += '<tr><th>Approval Notes</th><td>' + esc(val.feedback_summary || 'Approved as delivered') + '</td></tr>';\nhtml += '</table>';\nhtml += '<div class=\"footer\">Generated deterministically by n8n Agency SLA & Revision-Cap Gatekeeper ($0/mo Gotenberg Chromium PDF Engine).</div>';\nhtml += '</body></html>';\nconst htmlBin = await this.helpers.prepareBinaryData(Buffer.from(html, 'utf8'), 'index.html', 'text/html');\nhtmlBin.fileName = 'index.html';\nhtmlBin.fileExtension = 'html';\nhtmlBin.mimeType = 'text/html';\nreturn [{ json: { milestone_id: app.id, milestone_code: app.milestone_code }, binary: { index_html: htmlBin } }];"
+      }
+    },
+    {
+      "id": "de150b43-944b-4e55-87bf-5630342c1516",
+      "name": "Render Approval Receipt PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2320,
+        128
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_GOTENBERG_URL || 'http://gotenberg:3000') + '/forms/chromium/convert/html' }}",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "index_html"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
             "response": {
-              "response": {
-                "responseFormat": "file",
-                "outputPropertyName": "pdf_data"
-              }
+              "responseFormat": "file",
+              "outputPropertyName": "pdf_data"
             }
           }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 1000,
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "6bb976e6-2550-4f9b-88a6-8eeb51c617fd",
-        "name": "Name Approval Receipt PDF Binary",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          2704,
-          80
-        ],
-        "parameters": {
-          "mode": "runOnceForAllItems",
-          "language": "javaScript",
-          "jsCode": "const app = $('Mark Milestone Approved in Postgres').first().json;\nconst ms = $('Lookup Milestone and Single Approver').first().json;\nconst pdfBuf = await this.helpers.getBinaryDataBuffer(0, 'pdf_data');\nconst safeMs = String(app.milestone_code || 'MS').replace(/[^A-Za-z0-9_-]/g, '_');\nconst safeProj = String(app.project_code || 'PROJECT').replace(/[^A-Za-z0-9_-]/g, '_');\nconst execId = String($execution.id || Date.now());\nconst fileName = 'approval_receipt_' + safeMs + '_' + execId + '.pdf';\nconst minioFolder = 'approval-receipts/' + safeProj;\nconst pdfBin = await this.helpers.prepareBinaryData(pdfBuf, fileName, 'application/pdf');\npdfBin.fileName = fileName;\npdfBin.fileExtension = 'pdf';\npdfBin.mimeType = 'application/pdf';\nreturn [{\n  json: {\n    milestone_id: app.id,\n    milestone_code: app.milestone_code,\n    project_code: app.project_code,\n    approver_name: ms.approver_name,\n    approver_email: app.approver_email,\n    approved_at: app.approved_at,\n    revision_count: app.revision_count,\n    max_rounds: app.max_rounds,\n    file_name: fileName,\n    minio_folder: minioFolder,\n    approval_pdf_minio_key: minioFolder + '/' + fileName,\n    pdf_size_bytes: pdfBuf.length\n  },\n  binary: { pdf_data: pdfBin }\n}];"
         }
       },
-      {
-        "id": "da13474e-8877-4fa6-b04b-afb229275a5e",
-        "name": "Archive Approval Receipt to MinIO",
-        "type": "n8n-nodes-base.s3",
-        "typeVersion": 1,
-        "position": [
-          3072,
-          0
-        ],
-        "parameters": {
-          "resource": "file",
-          "operation": "upload",
-          "bucketName": "agency-artifacts",
-          "binaryData": true,
-          "binaryPropertyName": "pdf_data",
-          "additionalFields": {
-            "parentFolderKey": "={{ $('Name Approval Receipt PDF Binary').item.json.minio_folder }}"
-          }
-        },
-        "credentials": {
-          "s3": {
-            "id": "cred_shared_minio_s3_01",
-            "name": "Shared MinIO S3"
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 2,
-        "waitBetweenTries": 1000,
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "1e3124b1-4cab-48b2-87dd-c539e6c34af4",
-        "name": "Merge Approval Receipt Binary",
-        "type": "n8n-nodes-base.merge",
-        "typeVersion": 3.2,
-        "position": [
-          3296,
-          80
-        ],
-        "parameters": {
-          "mode": "combine",
-          "combineBy": "combineByPosition"
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "6bb976e6-2550-4f9b-88a6-8eeb51c617fd",
+      "name": "Name Approval Receipt PDF Binary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2704,
+        80
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const app = $('Mark Milestone Approved in Postgres').first().json;\nconst ms = $('Lookup Milestone and Single Approver').first().json;\nconst pdfBuf = await this.helpers.getBinaryDataBuffer(0, 'pdf_data');\nconst safeMs = String(app.milestone_code || 'MS').replace(/[^A-Za-z0-9_-]/g, '_');\nconst safeProj = String(app.project_code || 'PROJECT').replace(/[^A-Za-z0-9_-]/g, '_');\nconst execId = String($execution.id || Date.now());\nconst fileName = 'approval_receipt_' + safeMs + '_' + execId + '.pdf';\nconst minioFolder = 'approval-receipts/' + safeProj;\nconst pdfBin = await this.helpers.prepareBinaryData(pdfBuf, fileName, 'application/pdf');\npdfBin.fileName = fileName;\npdfBin.fileExtension = 'pdf';\npdfBin.mimeType = 'application/pdf';\nreturn [{\n  json: {\n    milestone_id: app.id,\n    milestone_code: app.milestone_code,\n    project_code: app.project_code,\n    approver_name: ms.approver_name,\n    approver_email: app.approver_email,\n    approved_at: app.approved_at,\n    revision_count: app.revision_count,\n    max_rounds: app.max_rounds,\n    file_name: fileName,\n    minio_folder: minioFolder,\n    approval_pdf_minio_key: minioFolder + '/' + fileName,\n    pdf_size_bytes: pdfBuf.length\n  },\n  binary: { pdf_data: pdfBin }\n}];"
+      }
+    },
+    {
+      "id": "da13474e-8877-4fa6-b04b-afb229275a5e",
+      "name": "Archive Approval Receipt to MinIO",
+      "type": "n8n-nodes-base.s3",
+      "typeVersion": 1,
+      "position": [
+        3072,
+        0
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "bucketName": "agency-artifacts",
+        "binaryData": true,
+        "binaryPropertyName": "pdf_data",
+        "additionalFields": {
+          "parentFolderKey": "={{ $('Name Approval Receipt PDF Binary').item.json.minio_folder }}"
         }
       },
-      {
-        "id": "ee9cd23c-261b-40e5-a7e7-72984e8a332a",
-        "name": "Is Within Revision Cap",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          1872,
-          656
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
+      "credentials": {
+        "s3": {
+          "name": "MinIO S3"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "1e3124b1-4cab-48b2-87dd-c539e6c34af4",
+      "name": "Merge Approval Receipt Binary",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3296,
+        80
+      ],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition"
+      }
+    },
+    {
+      "id": "ee9cd23c-261b-40e5-a7e7-72984e8a332a",
+      "name": "Is Within Revision Cap",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1872,
+        656
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ Number($('Lookup Milestone and Single Approver').item.json.revision_count) < Number($('Lookup Milestone and Single Approver').item.json.max_rounds) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "58f4fe98-8e1d-4e07-8399-e50f7a495b2e",
+      "name": "Increment Revision Counter in Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2320,
+        480
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH upd_ms AS (UPDATE proj08_agency.deliverable_milestones SET revision_count = revision_count + 1, status = 'IN_REVISION', updated_at = NOW() WHERE id = $1::bigint RETURNING id, milestone_code, revision_count, max_rounds, status), ins_rev AS (INSERT INTO proj08_agency.revision_cycles (milestone_id, milestone_code, round_number, submitter_email, is_authorized_approver, decision, feedback_summary, action_taken, metadata) SELECT u.id, u.milestone_code, u.revision_count, $2::text, TRUE, 'Changes Requested', $3::text, 'REVISION_ACCEPTED', jsonb_build_object('router_execution_id', $4::text) FROM upd_ms u RETURNING id AS revision_cycle_id, round_number) SELECT u.id AS milestone_id, u.milestone_code, u.revision_count, u.max_rounds, (u.max_rounds - u.revision_count) AS remaining_rounds, u.status AS milestone_status, r.revision_cycle_id FROM upd_ms u JOIN ins_rev r ON TRUE",
+        "options": {
+          "queryReplacement": "={{ [$('Lookup Milestone and Single Approver').item.json.milestone_id, $('Validate Client Feedback Payload').item.json.validation.submitter_email, $('Validate Client Feedback Payload').item.json.validation.feedback_summary, String($execution.id)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "6e4883ce-0589-4c76-918a-e03eb92b0df9",
+      "name": "Email PM Revision Round Logged",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2592,
+        1040
+      ],
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "agency-gatekeeper@agency.local",
+        "toEmail": "={{ $('Lookup Milestone and Single Approver').item.json.pm_email }}",
+        "subject": "={{ 'Revision ' + $('Increment Revision Counter in Postgres').item.json.revision_count + ' of ' + $('Increment Revision Counter in Postgres').item.json.max_rounds + ' Logged: ' + $('Increment Revision Counter in Postgres').item.json.milestone_code }}",
+        "emailFormat": "html",
+        "html": "={{ '<p>Designated approver <strong>' + $('Validate Client Feedback Payload').item.json.validation.submitter_email + '</strong> requested revision round <strong>' + $('Increment Revision Counter in Postgres').item.json.revision_count + ' of ' + $('Increment Revision Counter in Postgres').item.json.max_rounds + '</strong> for milestone <strong>' + $('Increment Revision Counter in Postgres').item.json.milestone_code + '</strong>.</p><p><strong>Feedback Summary:</strong> ' + $('Validate Client Feedback Payload').item.json.validation.feedback_summary + '</p><p>Remaining included rounds: <strong>' + $('Increment Revision Counter in Postgres').item.json.remaining_rounds + '</strong>.</p>' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "name": "SMTP"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "6209c2c2-54a8-45a9-94d5-e872c5e3a8b1"
+    },
+    {
+      "id": "e90621a5-321a-4fc5-9642-9a39344f073c",
+      "name": "Notify Sink Revision Logged",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2816,
+        1040
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'revision_cycle_logged', project: 'proj08_agency', milestone_code: $('Increment Revision Counter in Postgres').item.json.milestone_code, revision_cycle_id: $('Increment Revision Counter in Postgres').item.json.revision_cycle_id, revision_count: $('Increment Revision Counter in Postgres').item.json.revision_count, max_rounds: $('Increment Revision Counter in Postgres').item.json.max_rounds, remaining_rounds: $('Increment Revision Counter in Postgres').item.json.remaining_rounds, submitter_email: $('Validate Client Feedback Payload').item.json.validation.submitter_email, router_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+        "options": {
+          "timeout": 6000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "df649ecb-c386-4be0-923e-08cfc66ef039",
+      "name": "Respond Revision Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3040,
+        1040
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, action_taken: 'REVISION_ACCEPTED', milestone_code: $('Increment Revision Counter in Postgres').item.json.milestone_code, milestone_status: $('Increment Revision Counter in Postgres').item.json.milestone_status, revision_cycle_id: $('Increment Revision Counter in Postgres').item.json.revision_cycle_id, revision_count: $('Increment Revision Counter in Postgres').item.json.revision_count, max_rounds: $('Increment Revision Counter in Postgres').item.json.max_rounds, remaining_rounds: $('Increment Revision Counter in Postgres').item.json.remaining_rounds, router_execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "c5b332a8-9a0d-4e38-8bca-7ec87f622a7f",
+      "name": "Log Overage Revision Cycle",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2096,
+        800
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO proj08_agency.revision_cycles (milestone_id, milestone_code, round_number, submitter_email, is_authorized_approver, decision, feedback_summary, action_taken, metadata) VALUES ($1::bigint, $2::text, $3::integer, $4::text, TRUE, 'Changes Requested', $5::text, 'CHANGE_ORDER_TRIGGERED', $6::jsonb) RETURNING id AS revision_cycle_id, round_number",
+        "options": {
+          "queryReplacement": "={{ [$('Lookup Milestone and Single Approver').item.json.milestone_id, $('Lookup Milestone and Single Approver').item.json.milestone_code, Number($('Lookup Milestone and Single Approver').item.json.revision_count) + 1, $('Validate Client Feedback Payload').item.json.validation.submitter_email, $('Validate Client Feedback Payload').item.json.validation.feedback_summary, JSON.stringify({ max_rounds: $('Lookup Milestone and Single Approver').item.json.max_rounds, router_execution_id: String($execution.id) })] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "b394e582-4311-4b0e-913e-afac99f6d11e",
+      "name": "Invoke Sub-WF 3 Change Order Generator",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2320,
+        720
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__SUB3_WORKFLOW_ID__"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "milestone_id": "={{ Number($('Lookup Milestone and Single Approver').item.json.milestone_id) }}",
+            "milestone_code": "={{ $('Lookup Milestone and Single Approver').item.json.milestone_code }}",
+            "project_code": "={{ $('Lookup Milestone and Single Approver').item.json.project_code }}",
+            "revision_round_requested": "={{ Number($('Lookup Milestone and Single Approver').item.json.revision_count) + 1 }}",
+            "submitter_email": "={{ $('Validate Client Feedback Payload').item.json.validation.submitter_email }}",
+            "feedback_summary": "={{ $('Validate Client Feedback Payload').item.json.validation.feedback_summary || 'Overage revision requested beyond contract cap' }}",
+            "extra_hours": "={{ Number($('Validate Client Feedback Payload').item.json.validation.extra_hours || 0) }}"
+          },
+          "schema": [
+            {
+              "id": "milestone_id",
+              "displayName": "milestone_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
             },
-            "conditions": [
-              {
-                "leftValue": "={{ Number($('Lookup Milestone and Single Approver').item.json.revision_count) < Number($('Lookup Milestone and Single Approver').item.json.max_rounds) }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "58f4fe98-8e1d-4e07-8399-e50f7a495b2e",
-        "name": "Increment Revision Counter in Postgres",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          2320,
-          480
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "WITH upd_ms AS (UPDATE proj08_agency.deliverable_milestones SET revision_count = revision_count + 1, status = 'IN_REVISION', updated_at = NOW() WHERE id = $1::bigint RETURNING id, milestone_code, revision_count, max_rounds, status), ins_rev AS (INSERT INTO proj08_agency.revision_cycles (milestone_id, milestone_code, round_number, submitter_email, is_authorized_approver, decision, feedback_summary, action_taken, metadata) SELECT u.id, u.milestone_code, u.revision_count, $2::text, TRUE, 'Changes Requested', $3::text, 'REVISION_ACCEPTED', jsonb_build_object('router_execution_id', $4::text) FROM upd_ms u RETURNING id AS revision_cycle_id, round_number) SELECT u.id AS milestone_id, u.milestone_code, u.revision_count, u.max_rounds, (u.max_rounds - u.revision_count) AS remaining_rounds, u.status AS milestone_status, r.revision_cycle_id FROM upd_ms u JOIN ins_rev r ON TRUE",
-          "options": {
-            "queryReplacement": "={{ [$('Lookup Milestone and Single Approver').item.json.milestone_id, $('Validate Client Feedback Payload').item.json.validation.submitter_email, $('Validate Client Feedback Payload').item.json.validation.feedback_summary, String($execution.id)] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "6e4883ce-0589-4c76-918a-e03eb92b0df9",
-        "name": "Email PM Revision Round Logged",
-        "type": "n8n-nodes-base.emailSend",
-        "typeVersion": 2.1,
-        "position": [
-          2592,
-          1040
-        ],
-        "parameters": {
-          "operation": "send",
-          "fromEmail": "agency-gatekeeper@agency.local",
-          "toEmail": "={{ $('Lookup Milestone and Single Approver').item.json.pm_email }}",
-          "subject": "={{ 'Revision ' + $('Increment Revision Counter in Postgres').item.json.revision_count + ' of ' + $('Increment Revision Counter in Postgres').item.json.max_rounds + ' Logged: ' + $('Increment Revision Counter in Postgres').item.json.milestone_code }}",
-          "emailFormat": "html",
-          "html": "={{ '<p>Designated approver <strong>' + $('Validate Client Feedback Payload').item.json.validation.submitter_email + '</strong> requested revision round <strong>' + $('Increment Revision Counter in Postgres').item.json.revision_count + ' of ' + $('Increment Revision Counter in Postgres').item.json.max_rounds + '</strong> for milestone <strong>' + $('Increment Revision Counter in Postgres').item.json.milestone_code + '</strong>.</p><p><strong>Feedback Summary:</strong> ' + $('Validate Client Feedback Payload').item.json.validation.feedback_summary + '</p><p>Remaining included rounds: <strong>' + $('Increment Revision Counter in Postgres').item.json.remaining_rounds + '</strong>.</p>' }}",
-          "options": {
-            "appendAttribution": false
-          }
-        },
-        "credentials": {
-          "smtp": {
-            "id": "cred_shared_smtp_01",
-            "name": "Shared Mailpit SMTP"
-          }
-        },
-        "onError": "continueRegularOutput",
-        "webhookId": "6209c2c2-54a8-45a9-94d5-e872c5e3a8b1"
-      },
-      {
-        "id": "e90621a5-321a-4fc5-9642-9a39344f073c",
-        "name": "Notify Sink Revision Logged",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          2816,
-          1040
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'revision_cycle_logged', project: 'proj08_agency', milestone_code: $('Increment Revision Counter in Postgres').item.json.milestone_code, revision_cycle_id: $('Increment Revision Counter in Postgres').item.json.revision_cycle_id, revision_count: $('Increment Revision Counter in Postgres').item.json.revision_count, max_rounds: $('Increment Revision Counter in Postgres').item.json.max_rounds, remaining_rounds: $('Increment Revision Counter in Postgres').item.json.remaining_rounds, submitter_email: $('Validate Client Feedback Payload').item.json.validation.submitter_email, router_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
-          "options": {
-            "timeout": 6000
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "df649ecb-c386-4be0-923e-08cfc66ef039",
-        "name": "Respond Revision Accepted",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          3040,
-          1040
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: true, action_taken: 'REVISION_ACCEPTED', milestone_code: $('Increment Revision Counter in Postgres').item.json.milestone_code, milestone_status: $('Increment Revision Counter in Postgres').item.json.milestone_status, revision_cycle_id: $('Increment Revision Counter in Postgres').item.json.revision_cycle_id, revision_count: $('Increment Revision Counter in Postgres').item.json.revision_count, max_rounds: $('Increment Revision Counter in Postgres').item.json.max_rounds, remaining_rounds: $('Increment Revision Counter in Postgres').item.json.remaining_rounds, router_execution_id: String($execution.id) }) }}",
-          "options": {
-            "responseCode": 200
-          }
-        }
-      },
-      {
-        "id": "c5b332a8-9a0d-4e38-8bca-7ec87f622a7f",
-        "name": "Log Overage Revision Cycle",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          2096,
-          800
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "INSERT INTO proj08_agency.revision_cycles (milestone_id, milestone_code, round_number, submitter_email, is_authorized_approver, decision, feedback_summary, action_taken, metadata) VALUES ($1::bigint, $2::text, $3::integer, $4::text, TRUE, 'Changes Requested', $5::text, 'CHANGE_ORDER_TRIGGERED', $6::jsonb) RETURNING id AS revision_cycle_id, round_number",
-          "options": {
-            "queryReplacement": "={{ [$('Lookup Milestone and Single Approver').item.json.milestone_id, $('Lookup Milestone and Single Approver').item.json.milestone_code, Number($('Lookup Milestone and Single Approver').item.json.revision_count) + 1, $('Validate Client Feedback Payload').item.json.validation.submitter_email, $('Validate Client Feedback Payload').item.json.validation.feedback_summary, JSON.stringify({ max_rounds: $('Lookup Milestone and Single Approver').item.json.max_rounds, router_execution_id: String($execution.id) })] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "b394e582-4311-4b0e-913e-afac99f6d11e",
-        "name": "Invoke Sub-WF 3 Change Order Generator",
-        "type": "n8n-nodes-base.executeWorkflow",
-        "typeVersion": 1.4,
-        "position": [
-          2320,
-          720
-        ],
-        "parameters": {
-          "source": "database",
-          "workflowId": {
-            "__rl": true,
-            "mode": "id",
-            "value": "uwiFeLx2h9zAyJ6m"
-          },
-          "mode": "once",
-          "options": {
-            "waitForSubWorkflow": true
-          },
-          "workflowInputs": {
-            "mappingMode": "defineBelow",
-            "value": {
-              "milestone_id": "={{ Number($('Lookup Milestone and Single Approver').item.json.milestone_id) }}",
-              "milestone_code": "={{ $('Lookup Milestone and Single Approver').item.json.milestone_code }}",
-              "project_code": "={{ $('Lookup Milestone and Single Approver').item.json.project_code }}",
-              "revision_round_requested": "={{ Number($('Lookup Milestone and Single Approver').item.json.revision_count) + 1 }}",
-              "submitter_email": "={{ $('Validate Client Feedback Payload').item.json.validation.submitter_email }}",
-              "feedback_summary": "={{ $('Validate Client Feedback Payload').item.json.validation.feedback_summary || 'Overage revision requested beyond contract cap' }}",
-              "extra_hours": "={{ Number($('Validate Client Feedback Payload').item.json.validation.extra_hours || 0) }}"
+            {
+              "id": "milestone_code",
+              "displayName": "milestone_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
             },
-            "schema": [
-              {
-                "id": "milestone_id",
-                "displayName": "milestone_id",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "canBeUsedToMatch": true,
-                "type": "number"
-              },
-              {
-                "id": "milestone_code",
-                "displayName": "milestone_code",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "canBeUsedToMatch": true,
-                "type": "string"
-              },
-              {
-                "id": "project_code",
-                "displayName": "project_code",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "canBeUsedToMatch": true,
-                "type": "string"
-              },
-              {
-                "id": "revision_round_requested",
-                "displayName": "revision_round_requested",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "canBeUsedToMatch": true,
-                "type": "number"
-              },
-              {
-                "id": "submitter_email",
-                "displayName": "submitter_email",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "canBeUsedToMatch": true,
-                "type": "string"
-              },
-              {
-                "id": "feedback_summary",
-                "displayName": "feedback_summary",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "canBeUsedToMatch": true,
-                "type": "string"
-              },
-              {
-                "id": "extra_hours",
-                "displayName": "extra_hours",
-                "required": false,
-                "defaultMatch": false,
-                "display": true,
-                "canBeUsedToMatch": true,
-                "type": "number"
+            {
+              "id": "project_code",
+              "displayName": "project_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "revision_round_requested",
+              "displayName": "revision_round_requested",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "submitter_email",
+              "displayName": "submitter_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "feedback_summary",
+              "displayName": "feedback_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "extra_hours",
+              "displayName": "extra_hours",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "de707ed9-1f26-4eba-a61e-44e44a99720c",
+      "name": "Link Change Order to Revision Cycle",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2592,
+        1232
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE proj08_agency.revision_cycles SET change_order_code = $2::text WHERE id = $1::bigint RETURNING id, change_order_code",
+        "options": {
+          "queryReplacement": "={{ [$('Log Overage Revision Cycle').item.json.revision_cycle_id, $('Invoke Sub-WF 3 Change Order Generator').item.json.co_code] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9f9d9352-8c2d-4439-b8ff-66f44104f367",
+      "name": "Respond Change Order Triggered",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2816,
+        1232
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, action_taken: 'CHANGE_ORDER_TRIGGERED', milestone_code: $('Lookup Milestone and Single Approver').item.json.milestone_code, milestone_status: 'HOLD_AWAITING_CO', revision_count: $('Lookup Milestone and Single Approver').item.json.revision_count, max_rounds: $('Lookup Milestone and Single Approver').item.json.max_rounds, revision_round_requested: Number($('Lookup Milestone and Single Approver').item.json.revision_count) + 1, co_id: $('Invoke Sub-WF 3 Change Order Generator').item.json.co_id, co_code: $('Invoke Sub-WF 3 Change Order Generator').item.json.co_code, overage_fee: $('Invoke Sub-WF 3 Change Order Generator').item.json.overage_fee, hourly_rate: $('Invoke Sub-WF 3 Change Order Generator').item.json.hourly_rate, base_overage_fee: $('Invoke Sub-WF 3 Change Order Generator').item.json.base_overage_fee, acceptance_token: $('Invoke Sub-WF 3 Change Order Generator').item.json.acceptance_token, pdf_minio_key: $('Invoke Sub-WF 3 Change Order Generator').item.json.pdf_minio_key, pdf_size_bytes: $('Invoke Sub-WF 3 Change Order Generator').item.json.pdf_size_bytes, client_email_sent: $('Invoke Sub-WF 3 Change Order Generator').item.json.client_email_sent, router_execution_id: String($execution.id), co_execution_id: $('Invoke Sub-WF 3 Change Order Generator').item.json.co_execution_id }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "925f86cb-781e-4f48-a053-a8cb57ef169c",
+      "name": "Log Rejected Unauthorized Attempt",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1392,
+        1088
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO proj08_agency.revision_cycles (milestone_id, milestone_code, round_number, submitter_email, is_authorized_approver, decision, feedback_summary, action_taken, metadata) VALUES ($1::bigint, $2::text, 0, $3::text, FALSE, 'REJECTED_UNAUTHORIZED', $4::text, 'REJECTED_403', $5::jsonb) RETURNING id, milestone_code, submitter_email, action_taken, created_at",
+        "options": {
+          "queryReplacement": "={{ [$('Lookup Milestone and Single Approver').item.json.milestone_id, $('Lookup Milestone and Single Approver').item.json.milestone_code, $('Validate Client Feedback Payload').item.json.validation.submitter_email, $('Validate Client Feedback Payload').item.json.validation.feedback_summary, JSON.stringify({ attempted_decision: $('Validate Client Feedback Payload').item.json.validation.decision, designated_approver: $('Lookup Milestone and Single Approver').item.json.approver_email, router_execution_id: String($execution.id) })] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "2edffe5d-363f-4258-ac89-aa04e123f00d",
+      "name": "Email Primary Approver Unauthorized Alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1616,
+        1088
+      ],
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "agency-gatekeeper@agency.local",
+        "toEmail": "={{ $('Lookup Milestone and Single Approver').item.json.approver_email }}",
+        "subject": "={{ 'Single-Approver Guard: Blocked Feedback Attempt on ' + $('Lookup Milestone and Single Approver').item.json.milestone_code }}",
+        "emailFormat": "html",
+        "html": "={{ '<p>Hello ' + $('Lookup Milestone and Single Approver').item.json.approver_name + ',</p><p>An unauthorized feedback submission from <strong>' + $('Validate Client Feedback Payload').item.json.validation.submitter_email + '</strong> was automatically rejected (HTTP 403) for milestone <strong>' + $('Lookup Milestone and Single Approver').item.json.milestone_code + '</strong>.</p><p>Your revision counter remains unchanged at <strong>' + $('Lookup Milestone and Single Approver').item.json.revision_count + ' of ' + $('Lookup Milestone and Single Approver').item.json.max_rounds + '</strong>. Please consolidate stakeholder input internally and submit directly under your designated approver email.</p>' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "name": "SMTP"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "1a299d4e-0986-422d-8dbd-7ccc6f9414a3"
+    },
+    {
+      "id": "c9431c67-ffb2-4c56-bf66-ee6c30f8b37b",
+      "name": "Notify Sink Unauthorized Feedback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1840,
+        1088
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'unauthorized_feedback_rejected', project: 'proj08_agency', milestone_code: $('Lookup Milestone and Single Approver').item.json.milestone_code, submitter_email: $('Validate Client Feedback Payload').item.json.validation.submitter_email, designated_approver: $('Lookup Milestone and Single Approver').item.json.approver_email, revision_count: $('Lookup Milestone and Single Approver').item.json.revision_count, max_rounds: $('Lookup Milestone and Single Approver').item.json.max_rounds, router_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+        "options": {
+          "timeout": 6000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "0339d6f6-ee15-40c2-a51f-f3a2d10ea90f",
+      "name": "Respond Unauthorized Approver 403",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2064,
+        1088
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'unauthorized_approver', message: 'Submission rejected: only the locked designated approver with a valid milestone token may submit feedback.', milestone_code: $('Lookup Milestone and Single Approver').item.json.milestone_code, submitter_email: $('Validate Client Feedback Payload').item.json.validation.submitter_email, designated_approver: $('Lookup Milestone and Single Approver').item.json.approver_email, revision_count: $('Lookup Milestone and Single Approver').item.json.revision_count, max_rounds: $('Lookup Milestone and Single Approver').item.json.max_rounds, router_execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 403
+        }
+      }
+    },
+    {
+      "id": "1ba7b939-89e4-41ab-80e1-1a7378ffc4de",
+      "name": "Respond Milestone Not Found",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        1056
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'not_found', message: 'Milestone not found in proj08_agency.deliverable_milestones', milestone_code: $('Validate Client Feedback Payload').item.json.validation.milestone_code }) }}",
+        "options": {
+          "responseCode": 404
+        }
+      }
+    },
+    {
+      "id": "b0445744-d2a2-46b0-b47e-c1a39bac7711",
+      "name": "Respond Feedback Validation Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        848
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Invalid client feedback payload', details: $('Validate Client Feedback Payload').item.json.validation.details, request_schema: $('Validate Client Feedback Payload').item.json.validation.requiredSchema }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "6a6976e4-6951-4a12-9bf8-5f86935ce8bc",
+      "name": "Email Approval Receipt PDF",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        3568,
+        192
+      ],
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "agency-ops@agency.local",
+        "toEmail": "={{ $('Name Approval Receipt PDF Binary').item.json.approver_email }}",
+        "subject": "={{ 'Approval Receipt: Milestone ' + $('Name Approval Receipt PDF Binary').item.json.milestone_code + ' Formally Approved' }}",
+        "emailFormat": "html",
+        "html": "={{ '<p>Hello ' + $('Name Approval Receipt PDF Binary').item.json.approver_name + ',</p><p>Your final approval for milestone <strong>' + $('Name Approval Receipt PDF Binary').item.json.milestone_code + '</strong> has been recorded at <code>' + $('Name Approval Receipt PDF Binary').item.json.approved_at + '</code>.</p><p>Your timestamped Approval Receipt PDF is attached and permanently archived in <code>agency-artifacts/' + $('Name Approval Receipt PDF Binary').item.json.approval_pdf_minio_key + '</code>.</p>' }}",
+        "options": {
+          "appendAttribution": false,
+          "fileAttachments": "pdf_data"
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "name": "SMTP"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput",
+      "webhookId": "80350ce5-7a31-4a30-9970-c23665433eb0"
+    },
+    {
+      "id": "6f5d50cf-b86c-44f4-9bc7-79f4e1d90d4c",
+      "name": "Record Approval PDF Key in Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        3792,
+        192
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE proj08_agency.deliverable_milestones SET approval_pdf_minio_key = $2::text, updated_at = NOW() WHERE id = $1::bigint RETURNING id, milestone_code, status, approval_pdf_minio_key",
+        "options": {
+          "queryReplacement": "={{ [$('Name Approval Receipt PDF Binary').item.json.milestone_id, $('Name Approval Receipt PDF Binary').item.json.approval_pdf_minio_key] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "cd81b03c-ebab-4f47-92e3-4b4214d1d83f",
+      "name": "Notify Sink Milestone Approved",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        4016,
+        192
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'milestone_approved', project: 'proj08_agency', milestone_code: $('Name Approval Receipt PDF Binary').item.json.milestone_code, status: 'APPROVED', approved_by: $('Name Approval Receipt PDF Binary').item.json.approver_email, approved_at: $('Name Approval Receipt PDF Binary').item.json.approved_at, approval_pdf_minio_key: $('Name Approval Receipt PDF Binary').item.json.approval_pdf_minio_key, pdf_size_bytes: $('Name Approval Receipt PDF Binary').item.json.pdf_size_bytes, router_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+        "options": {
+          "timeout": 6000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "82bbf7cd-8cfc-4350-8623-fc2a4d190b1e",
+      "name": "Respond Milestone Approved",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        4240,
+        192
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, action_taken: 'APPROVED_RECEIPT_ISSUED', milestone_code: $('Name Approval Receipt PDF Binary').item.json.milestone_code, milestone_status: 'APPROVED', approved_by: $('Name Approval Receipt PDF Binary').item.json.approver_email, approved_at: $('Name Approval Receipt PDF Binary').item.json.approved_at, revision_count: $('Name Approval Receipt PDF Binary').item.json.revision_count, max_rounds: $('Name Approval Receipt PDF Binary').item.json.max_rounds, approval_pdf_minio_key: $('Name Approval Receipt PDF Binary').item.json.approval_pdf_minio_key, pdf_size_bytes: $('Name Approval Receipt PDF Binary').item.json.pdf_size_bytes, router_execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "e0175ed5-f961-4f5a-be0e-a33fefc3aaf1",
+      "name": "Respond Feedback Internal Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2704,
+        704
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'internal_error', message: String($json.error || 'Failed to process client feedback'), execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 500
+        }
+      }
+    },
+    {
+      "id": "d60c2ab4-a698-49e8-a31b-dd534ef5a14a",
+      "name": "Structured Client Feedback Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        1328
+      ],
+      "parameters": {
+        "authentication": "none",
+        "formTitle": "Deliverable Milestone Client Feedback",
+        "formDescription": "Only the locked designated single approver may submit approval or consolidated revision requests.",
+        "responseMode": "onReceived",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Milestone Code",
+              "fieldName": "milestone_code",
+              "fieldType": "text",
+              "placeholder": "MS-HOMEPAGE-V1",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Feedback Token",
+              "fieldName": "feedback_token",
+              "fieldType": "text",
+              "placeholder": "Token from milestone email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Designated Approver Email",
+              "fieldName": "submitter_email",
+              "fieldType": "email",
+              "placeholder": "elena.approver@client.local",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Decision",
+              "fieldName": "decision",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approved"
+                  },
+                  {
+                    "option": "Changes Requested"
+                  }
+                ]
               }
-            ]
-          }
+            },
+            {
+              "fieldLabel": "Consolidated Feedback Notes",
+              "fieldName": "feedback_summary",
+              "fieldType": "textarea",
+              "placeholder": "List all consolidated changes in one submission",
+              "requiredField": false
+            }
+          ]
         },
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "de707ed9-1f26-4eba-a61e-44e44a99720c",
-        "name": "Link Change Order to Revision Cycle",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          2592,
-          1232
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "UPDATE proj08_agency.revision_cycles SET change_order_code = $2::text WHERE id = $1::bigint RETURNING id, change_order_code",
-          "options": {
-            "queryReplacement": "={{ [$('Log Overage Revision Cycle').item.json.revision_cycle_id, $('Invoke Sub-WF 3 Change Order Generator').item.json.co_code] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "9f9d9352-8c2d-4439-b8ff-66f44104f367",
-        "name": "Respond Change Order Triggered",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          2816,
-          1232
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: true, action_taken: 'CHANGE_ORDER_TRIGGERED', milestone_code: $('Lookup Milestone and Single Approver').item.json.milestone_code, milestone_status: 'HOLD_AWAITING_CO', revision_count: $('Lookup Milestone and Single Approver').item.json.revision_count, max_rounds: $('Lookup Milestone and Single Approver').item.json.max_rounds, revision_round_requested: Number($('Lookup Milestone and Single Approver').item.json.revision_count) + 1, co_id: $('Invoke Sub-WF 3 Change Order Generator').item.json.co_id, co_code: $('Invoke Sub-WF 3 Change Order Generator').item.json.co_code, overage_fee: $('Invoke Sub-WF 3 Change Order Generator').item.json.overage_fee, hourly_rate: $('Invoke Sub-WF 3 Change Order Generator').item.json.hourly_rate, base_overage_fee: $('Invoke Sub-WF 3 Change Order Generator').item.json.base_overage_fee, acceptance_token: $('Invoke Sub-WF 3 Change Order Generator').item.json.acceptance_token, pdf_minio_key: $('Invoke Sub-WF 3 Change Order Generator').item.json.pdf_minio_key, pdf_size_bytes: $('Invoke Sub-WF 3 Change Order Generator').item.json.pdf_size_bytes, client_email_sent: $('Invoke Sub-WF 3 Change Order Generator').item.json.client_email_sent, router_execution_id: String($execution.id), co_execution_id: $('Invoke Sub-WF 3 Change Order Generator').item.json.co_execution_id }) }}",
-          "options": {
-            "responseCode": 200
-          }
+        "options": {
+          "path": "p08/client-feedback-form",
+          "appendAttribution": false,
+          "buttonLabel": "Submit Official Decision"
         }
       },
-      {
-        "id": "925f86cb-781e-4f48-a053-a8cb57ef169c",
-        "name": "Log Rejected Unauthorized Attempt",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          1392,
-          1088
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "INSERT INTO proj08_agency.revision_cycles (milestone_id, milestone_code, round_number, submitter_email, is_authorized_approver, decision, feedback_summary, action_taken, metadata) VALUES ($1::bigint, $2::text, 0, $3::text, FALSE, 'REJECTED_UNAUTHORIZED', $4::text, 'REJECTED_403', $5::jsonb) RETURNING id, milestone_code, submitter_email, action_taken, created_at",
-          "options": {
-            "queryReplacement": "={{ [$('Lookup Milestone and Single Approver').item.json.milestone_id, $('Lookup Milestone and Single Approver').item.json.milestone_code, $('Validate Client Feedback Payload').item.json.validation.submitter_email, $('Validate Client Feedback Payload').item.json.validation.feedback_summary, JSON.stringify({ attempted_decision: $('Validate Client Feedback Payload').item.json.validation.decision, designated_approver: $('Lookup Milestone and Single Approver').item.json.approver_email, router_execution_id: String($execution.id) })] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "2edffe5d-363f-4258-ac89-aa04e123f00d",
-        "name": "Email Primary Approver Unauthorized Alert",
-        "type": "n8n-nodes-base.emailSend",
-        "typeVersion": 2.1,
-        "position": [
-          1616,
-          1088
-        ],
-        "parameters": {
-          "operation": "send",
-          "fromEmail": "agency-gatekeeper@agency.local",
-          "toEmail": "={{ $('Lookup Milestone and Single Approver').item.json.approver_email }}",
-          "subject": "={{ 'Single-Approver Guard: Blocked Feedback Attempt on ' + $('Lookup Milestone and Single Approver').item.json.milestone_code }}",
-          "emailFormat": "html",
-          "html": "={{ '<p>Hello ' + $('Lookup Milestone and Single Approver').item.json.approver_name + ',</p><p>An unauthorized feedback submission from <strong>' + $('Validate Client Feedback Payload').item.json.validation.submitter_email + '</strong> was automatically rejected (HTTP 403) for milestone <strong>' + $('Lookup Milestone and Single Approver').item.json.milestone_code + '</strong>.</p><p>Your revision counter remains unchanged at <strong>' + $('Lookup Milestone and Single Approver').item.json.revision_count + ' of ' + $('Lookup Milestone and Single Approver').item.json.max_rounds + '</strong>. Please consolidate stakeholder input internally and submit directly under your designated approver email.</p>' }}",
-          "options": {
-            "appendAttribution": false
-          }
-        },
-        "credentials": {
-          "smtp": {
-            "id": "cred_shared_smtp_01",
-            "name": "Shared Mailpit SMTP"
-          }
-        },
-        "onError": "continueRegularOutput",
-        "webhookId": "1a299d4e-0986-422d-8dbd-7ccc6f9414a3"
-      },
-      {
-        "id": "c9431c67-ffb2-4c56-bf66-ee6c30f8b37b",
-        "name": "Notify Sink Unauthorized Feedback",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          1840,
-          1088
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'unauthorized_feedback_rejected', project: 'proj08_agency', milestone_code: $('Lookup Milestone and Single Approver').item.json.milestone_code, submitter_email: $('Validate Client Feedback Payload').item.json.validation.submitter_email, designated_approver: $('Lookup Milestone and Single Approver').item.json.approver_email, revision_count: $('Lookup Milestone and Single Approver').item.json.revision_count, max_rounds: $('Lookup Milestone and Single Approver').item.json.max_rounds, router_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
-          "options": {
-            "timeout": 6000
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "0339d6f6-ee15-40c2-a51f-f3a2d10ea90f",
-        "name": "Respond Unauthorized Approver 403",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          2064,
-          1088
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'unauthorized_approver', message: 'Submission rejected: only the locked designated approver with a valid milestone token may submit feedback.', milestone_code: $('Lookup Milestone and Single Approver').item.json.milestone_code, submitter_email: $('Validate Client Feedback Payload').item.json.validation.submitter_email, designated_approver: $('Lookup Milestone and Single Approver').item.json.approver_email, revision_count: $('Lookup Milestone and Single Approver').item.json.revision_count, max_rounds: $('Lookup Milestone and Single Approver').item.json.max_rounds, router_execution_id: String($execution.id) }) }}",
-          "options": {
-            "responseCode": 403
-          }
-        }
-      },
-      {
-        "id": "1ba7b939-89e4-41ab-80e1-1a7378ffc4de",
-        "name": "Respond Milestone Not Found",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1120,
-          1056
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'not_found', message: 'Milestone not found in proj08_agency.deliverable_milestones', milestone_code: $('Validate Client Feedback Payload').item.json.validation.milestone_code }) }}",
-          "options": {
-            "responseCode": 404
-          }
-        }
-      },
-      {
-        "id": "b0445744-d2a2-46b0-b47e-c1a39bac7711",
-        "name": "Respond Feedback Validation Error",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          672,
-          848
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Invalid client feedback payload', details: $('Validate Client Feedback Payload').item.json.validation.details, request_schema: $('Validate Client Feedback Payload').item.json.validation.requiredSchema }) }}",
-          "options": {
-            "responseCode": 400
-          }
-        }
-      },
-      {
-        "id": "6a6976e4-6951-4a12-9bf8-5f86935ce8bc",
-        "name": "Email Approval Receipt PDF",
-        "type": "n8n-nodes-base.emailSend",
-        "typeVersion": 2.1,
-        "position": [
-          3568,
-          192
-        ],
-        "parameters": {
-          "operation": "send",
-          "fromEmail": "agency-ops@agency.local",
-          "toEmail": "={{ $('Name Approval Receipt PDF Binary').item.json.approver_email }}",
-          "subject": "={{ 'Approval Receipt: Milestone ' + $('Name Approval Receipt PDF Binary').item.json.milestone_code + ' Formally Approved' }}",
-          "emailFormat": "html",
-          "html": "={{ '<p>Hello ' + $('Name Approval Receipt PDF Binary').item.json.approver_name + ',</p><p>Your final approval for milestone <strong>' + $('Name Approval Receipt PDF Binary').item.json.milestone_code + '</strong> has been recorded at <code>' + $('Name Approval Receipt PDF Binary').item.json.approved_at + '</code>.</p><p>Your timestamped Approval Receipt PDF is attached and permanently archived in <code>agency-artifacts/' + $('Name Approval Receipt PDF Binary').item.json.approval_pdf_minio_key + '</code>.</p>' }}",
-          "options": {
-            "appendAttribution": false,
-            "fileAttachments": "pdf_data"
-          }
-        },
-        "credentials": {
-          "smtp": {
-            "id": "cred_shared_smtp_01",
-            "name": "Shared Mailpit SMTP"
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 2,
-        "waitBetweenTries": 1000,
-        "onError": "continueRegularOutput",
-        "webhookId": "80350ce5-7a31-4a30-9970-c23665433eb0"
-      },
-      {
-        "id": "6f5d50cf-b86c-44f4-9bc7-79f4e1d90d4c",
-        "name": "Record Approval PDF Key in Postgres",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          3792,
-          192
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "UPDATE proj08_agency.deliverable_milestones SET approval_pdf_minio_key = $2::text, updated_at = NOW() WHERE id = $1::bigint RETURNING id, milestone_code, status, approval_pdf_minio_key",
-          "options": {
-            "queryReplacement": "={{ [$('Name Approval Receipt PDF Binary').item.json.milestone_id, $('Name Approval Receipt PDF Binary').item.json.approval_pdf_minio_key] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "cd81b03c-ebab-4f47-92e3-4b4214d1d83f",
-        "name": "Notify Sink Milestone Approved",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          4016,
-          192
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'milestone_approved', project: 'proj08_agency', milestone_code: $('Name Approval Receipt PDF Binary').item.json.milestone_code, status: 'APPROVED', approved_by: $('Name Approval Receipt PDF Binary').item.json.approver_email, approved_at: $('Name Approval Receipt PDF Binary').item.json.approved_at, approval_pdf_minio_key: $('Name Approval Receipt PDF Binary').item.json.approval_pdf_minio_key, pdf_size_bytes: $('Name Approval Receipt PDF Binary').item.json.pdf_size_bytes, router_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
-          "options": {
-            "timeout": 6000
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "82bbf7cd-8cfc-4350-8623-fc2a4d190b1e",
-        "name": "Respond Milestone Approved",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          4240,
-          192
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: true, action_taken: 'APPROVED_RECEIPT_ISSUED', milestone_code: $('Name Approval Receipt PDF Binary').item.json.milestone_code, milestone_status: 'APPROVED', approved_by: $('Name Approval Receipt PDF Binary').item.json.approver_email, approved_at: $('Name Approval Receipt PDF Binary').item.json.approved_at, revision_count: $('Name Approval Receipt PDF Binary').item.json.revision_count, max_rounds: $('Name Approval Receipt PDF Binary').item.json.max_rounds, approval_pdf_minio_key: $('Name Approval Receipt PDF Binary').item.json.approval_pdf_minio_key, pdf_size_bytes: $('Name Approval Receipt PDF Binary').item.json.pdf_size_bytes, router_execution_id: String($execution.id) }) }}",
-          "options": {
-            "responseCode": 200
-          }
-        }
-      },
-      {
-        "id": "e0175ed5-f961-4f5a-be0e-a33fefc3aaf1",
-        "name": "Respond Feedback Internal Error",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          2704,
-          704
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'internal_error', message: String($json.error || 'Failed to process client feedback'), execution_id: String($execution.id) }) }}",
-          "options": {
-            "responseCode": 500
-          }
-        }
-      },
-      {
-        "id": "d60c2ab4-a698-49e8-a31b-dd534ef5a14a",
-        "name": "Structured Client Feedback Form",
-        "type": "n8n-nodes-base.formTrigger",
-        "typeVersion": 2.6,
-        "position": [
-          0,
-          1328
-        ],
-        "parameters": {
-          "authentication": "none",
-          "formTitle": "Deliverable Milestone Client Feedback",
-          "formDescription": "Only the locked designated single approver may submit approval or consolidated revision requests.",
-          "responseMode": "onReceived",
-          "formFields": {
-            "values": [
-              {
-                "fieldLabel": "Milestone Code",
-                "fieldName": "milestone_code",
-                "fieldType": "text",
-                "placeholder": "MS-HOMEPAGE-V1",
-                "requiredField": true
-              },
-              {
-                "fieldLabel": "Feedback Token",
-                "fieldName": "feedback_token",
-                "fieldType": "text",
-                "placeholder": "Token from milestone email",
-                "requiredField": true
-              },
-              {
-                "fieldLabel": "Designated Approver Email",
-                "fieldName": "submitter_email",
-                "fieldType": "email",
-                "placeholder": "elena.approver@client.local",
-                "requiredField": true
-              },
-              {
-                "fieldLabel": "Decision",
-                "fieldName": "decision",
-                "fieldType": "dropdown",
-                "requiredField": true,
-                "fieldOptions": {
-                  "values": [
-                    {
-                      "option": "Approved"
-                    },
-                    {
-                      "option": "Changes Requested"
-                    }
-                  ]
-                }
-              },
-              {
-                "fieldLabel": "Consolidated Feedback Notes",
-                "fieldName": "feedback_summary",
-                "fieldType": "textarea",
-                "placeholder": "List all consolidated changes in one submission",
-                "requiredField": false
-              }
-            ]
-          },
-          "options": {
-            "path": "p08/client-feedback-form",
-            "appendAttribution": false,
-            "buttonLabel": "Submit Official Decision"
-          }
-        },
-        "webhookId": "2c76a4f8-c15e-4434-89c5-215a894395ff"
-      },
-      {
-        "id": "e458e8ce-1a42-4e4c-8c66-752d0caa7185",
-        "name": "Forward Client Feedback Form to Webhook",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          224,
-          1328
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "http://127.0.0.1:5678/webhook/p08/client-feedback",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ milestone_code: $json.milestone_code, feedback_token: $json.feedback_token, submitter_email: $json.submitter_email, decision: $json.decision, feedback_summary: $json.feedback_summary || '' }) }}",
-          "options": {
-            "timeout": 25000,
+      "webhookId": "2c76a4f8-c15e-4434-89c5-215a894395ff"
+    },
+    {
+      "id": "e458e8ce-1a42-4e4c-8c66-752d0caa7185",
+      "name": "Forward Client Feedback Form to Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        1328
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.N8N_INTERNAL_URL || $env.N8N_BASE_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/client-feedback' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ milestone_code: $json.milestone_code, feedback_token: $json.feedback_token, submitter_email: $json.submitter_email, decision: $json.decision, feedback_summary: $json.feedback_summary || '' }) }}",
+        "options": {
+          "timeout": 25000,
+          "response": {
             "response": {
-              "response": {
-                "fullResponse": true,
-                "neverError": true,
-                "responseFormat": "json"
-              }
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
             }
           }
-        },
-        "onError": "continueRegularOutput"
-      }
-    ],
-    "connections": {
-      "Receive Client Feedback Webhook": {
-        "main": [
-          [
-            {
-              "node": "Validate Client Feedback Payload",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Validate Client Feedback Payload": {
-        "main": [
-          [
-            {
-              "node": "Is Feedback Payload Valid",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is Feedback Payload Valid": {
-        "main": [
-          [
-            {
-              "node": "Lookup Milestone and Single Approver",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond Feedback Validation Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Lookup Milestone and Single Approver": {
-        "main": [
-          [
-            {
-              "node": "Is Milestone Found",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond Feedback Internal Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is Milestone Found": {
-        "main": [
-          [
-            {
-              "node": "Is Authorized Single Approver",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond Milestone Not Found",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is Authorized Single Approver": {
-        "main": [
-          [
-            {
-              "node": "Is Decision Approved",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Log Rejected Unauthorized Attempt",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is Decision Approved": {
-        "main": [
-          [
-            {
-              "node": "Mark Milestone Approved in Postgres",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Is Within Revision Cap",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Mark Milestone Approved in Postgres": {
-        "main": [
-          [
-            {
-              "node": "Build Approval Receipt HTML",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond Feedback Internal Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Build Approval Receipt HTML": {
-        "main": [
-          [
-            {
-              "node": "Render Approval Receipt PDF",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Render Approval Receipt PDF": {
-        "main": [
-          [
-            {
-              "node": "Name Approval Receipt PDF Binary",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond Feedback Internal Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Name Approval Receipt PDF Binary": {
-        "main": [
-          [
-            {
-              "node": "Archive Approval Receipt to MinIO",
-              "type": "main",
-              "index": 0
-            },
-            {
-              "node": "Merge Approval Receipt Binary",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Archive Approval Receipt to MinIO": {
-        "main": [
-          [
-            {
-              "node": "Merge Approval Receipt Binary",
-              "type": "main",
-              "index": 1
-            }
-          ]
-        ]
-      },
-      "Merge Approval Receipt Binary": {
-        "main": [
-          [
-            {
-              "node": "Email Approval Receipt PDF",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is Within Revision Cap": {
-        "main": [
-          [
-            {
-              "node": "Increment Revision Counter in Postgres",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Log Overage Revision Cycle",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Increment Revision Counter in Postgres": {
-        "main": [
-          [
-            {
-              "node": "Email PM Revision Round Logged",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond Feedback Internal Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Email PM Revision Round Logged": {
-        "main": [
-          [
-            {
-              "node": "Notify Sink Revision Logged",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Notify Sink Revision Logged": {
-        "main": [
-          [
-            {
-              "node": "Respond Revision Accepted",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Log Overage Revision Cycle": {
-        "main": [
-          [
-            {
-              "node": "Invoke Sub-WF 3 Change Order Generator",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond Feedback Internal Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Invoke Sub-WF 3 Change Order Generator": {
-        "main": [
-          [
-            {
-              "node": "Link Change Order to Revision Cycle",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond Feedback Internal Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Link Change Order to Revision Cycle": {
-        "main": [
-          [
-            {
-              "node": "Respond Change Order Triggered",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Log Rejected Unauthorized Attempt": {
-        "main": [
-          [
-            {
-              "node": "Email Primary Approver Unauthorized Alert",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Email Primary Approver Unauthorized Alert": {
-        "main": [
-          [
-            {
-              "node": "Notify Sink Unauthorized Feedback",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Notify Sink Unauthorized Feedback": {
-        "main": [
-          [
-            {
-              "node": "Respond Unauthorized Approver 403",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Email Approval Receipt PDF": {
-        "main": [
-          [
-            {
-              "node": "Record Approval PDF Key in Postgres",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Record Approval PDF Key in Postgres": {
-        "main": [
-          [
-            {
-              "node": "Notify Sink Milestone Approved",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Notify Sink Milestone Approved": {
-        "main": [
-          [
-            {
-              "node": "Respond Milestone Approved",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Structured Client Feedback Form": {
-        "main": [
-          [
-            {
-              "node": "Forward Client Feedback Form to Webhook",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      }
-    },
-    "settings": {
-      "executionOrder": "v1",
-      "availableInMCP": true,
-      "errorWorkflow": "uwiFeLx2h9zAyJ6m"
-    },
-    "staticData": null,
-    "meta": {
-      "aiBuilderAssisted": true,
-      "builderVariant": "mcp"
-    },
-    "nodeGroups": [
-      {
-        "id": "e24d886c-6d53-4b83-9a26-e469329f153b",
-        "name": "Block Unauthorized Approver",
-        "nodeIds": [
-          "925f86cb-781e-4f48-a053-a8cb57ef169c",
-          "2edffe5d-363f-4258-ac89-aa04e123f00d",
-          "c9431c67-ffb2-4c56-bf66-ee6c30f8b37b",
-          "0339d6f6-ee15-40c2-a51f-f3a2d10ea90f"
-        ],
-        "description": "Logs blocked attempt without incrementing revision cap, alerts locked approver, and returns HTTP 403."
-      },
-      {
-        "id": "c97b754b-8c81-42d1-b296-a1b0fba78923",
-        "name": "Dispatch Approval Receipt PDF",
-        "nodeIds": [
-          "6a6976e4-6951-4a12-9bf8-5f86935ce8bc",
-          "6f5d50cf-b86c-44f4-9bc7-79f4e1d90d4c",
-          "cd81b03c-ebab-4f47-92e3-4b4214d1d83f",
-          "82bbf7cd-8cfc-4350-8623-fc2a4d190b1e"
-        ],
-        "description": "Emails Gotenberg Approval Receipt PDF via Mailpit, records MinIO key in Postgres, and responds HTTP 200."
-      },
-      {
-        "id": "b80d3be0-427f-4499-a436-f65d8563f871",
-        "name": "Notify Accepted Revision Round",
-        "nodeIds": [
-          "6e4883ce-0589-4c76-918a-e03eb92b0df9",
-          "e90621a5-321a-4fc5-9642-9a39344f073c",
-          "df649ecb-c386-4be0-923e-08cfc66ef039"
-        ],
-        "description": "Notifies agency PM and ops sink of accepted within-cap revision round and returns updated counts."
-      },
-      {
-        "id": "028df95d-90d1-4c34-ac7e-28fa3baa6f23",
-        "name": "Finalize Change Order Link",
-        "nodeIds": [
-          "de707ed9-1f26-4eba-a61e-44e44a99720c",
-          "9f9d9352-8c2d-4439-b8ff-66f44104f367"
-        ],
-        "description": "Links generated Change Order code to overage revision cycle and responds HTTP 200 with hold details."
-      }
-    ],
-    "pinData": null,
-    "versionId": "a9393123-a67a-4d32-899b-7de07a603e29",
-    "activeVersionId": "a9393123-a67a-4d32-899b-7de07a603e29",
-    "versionCounter": 2,
-    "triggerCount": 2,
-    "sourceWorkflowId": null,
-    "tags": [
-      {
-        "updatedAt": "2026-11-26T04:00:15.445Z",
-        "createdAt": "2026-11-26T04:00:15.445Z",
-        "id": "xPDPA8oc8k6z2tyT",
-        "name": "subworkflow"
-      },
-      {
-        "updatedAt": "2026-11-26T16:17:04.813Z",
-        "createdAt": "2026-11-26T16:17:04.813Z",
-        "id": "qk8UzX7jBlrTx5tq",
-        "name": "proj08"
-      },
-      {
-        "updatedAt": "2026-11-26T16:17:04.828Z",
-        "createdAt": "2026-11-26T16:17:04.828Z",
-        "id": "3oljuDW0ElVxb65M",
-        "name": "agency-sla"
-      },
-      {
-        "updatedAt": "2026-11-26T16:26:54.047Z",
-        "createdAt": "2026-11-26T16:26:54.047Z",
-        "id": "kYCybBA8GjyXZUlN",
-        "name": "revision-router"
-      }
-    ],
-    "shared": [
-      {
-        "updatedAt": "2026-11-26T16:23:01.124Z",
-        "createdAt": "2026-11-26T16:23:01.124Z",
-        "role": "workflow:owner",
-        "workflowId": "yvwcJKwmX1s8EnAS",
-        "projectId": "xijPJHRZH6z7wTq3",
-        "project": {
-          "updatedAt": "2026-11-26T02:47:41.107Z",
-          "createdAt": "2026-11-26T02:19:55.645Z",
-          "id": "xijPJHRZH6z7wTq3",
-          "name": "ameer hamza <ameerhamza.ec+10@gmail.com>",
-          "type": "personal",
-          "icon": null,
-          "description": null,
-          "customTelemetryTags": [],
-          "creatorId": "8820c1ff-f529-4ec8-8c96-81b320d0ac54"
         }
-      }
-    ],
-    "versionMetadata": {
-      "name": "Initial version",
-      "description": "Created with 35 nodes: Receive Client Feedback Webhook, Validate Client Feedback Payload, Is Feedback Payload Valid, Lookup Milestone and Single Approver, Is Milestone Found and 30 more"
+      },
+      "onError": "continueRegularOutput"
     }
+  ],
+  "connections": {
+    "Receive Client Feedback Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Client Feedback Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Client Feedback Payload": {
+      "main": [
+        [
+          {
+            "node": "Is Feedback Payload Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Feedback Payload Valid": {
+      "main": [
+        [
+          {
+            "node": "Lookup Milestone and Single Approver",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Feedback Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Milestone and Single Approver": {
+      "main": [
+        [
+          {
+            "node": "Is Milestone Found",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Feedback Internal Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Milestone Found": {
+      "main": [
+        [
+          {
+            "node": "Is Authorized Single Approver",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Milestone Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Authorized Single Approver": {
+      "main": [
+        [
+          {
+            "node": "Is Decision Approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Rejected Unauthorized Attempt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Decision Approved": {
+      "main": [
+        [
+          {
+            "node": "Mark Milestone Approved in Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is Within Revision Cap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Milestone Approved in Postgres": {
+      "main": [
+        [
+          {
+            "node": "Build Approval Receipt HTML",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Feedback Internal Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Approval Receipt HTML": {
+      "main": [
+        [
+          {
+            "node": "Render Approval Receipt PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Approval Receipt PDF": {
+      "main": [
+        [
+          {
+            "node": "Name Approval Receipt PDF Binary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Feedback Internal Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Name Approval Receipt PDF Binary": {
+      "main": [
+        [
+          {
+            "node": "Archive Approval Receipt to MinIO",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge Approval Receipt Binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archive Approval Receipt to MinIO": {
+      "main": [
+        [
+          {
+            "node": "Merge Approval Receipt Binary",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Approval Receipt Binary": {
+      "main": [
+        [
+          {
+            "node": "Email Approval Receipt PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Within Revision Cap": {
+      "main": [
+        [
+          {
+            "node": "Increment Revision Counter in Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Overage Revision Cycle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Increment Revision Counter in Postgres": {
+      "main": [
+        [
+          {
+            "node": "Email PM Revision Round Logged",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Feedback Internal Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email PM Revision Round Logged": {
+      "main": [
+        [
+          {
+            "node": "Notify Sink Revision Logged",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sink Revision Logged": {
+      "main": [
+        [
+          {
+            "node": "Respond Revision Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Overage Revision Cycle": {
+      "main": [
+        [
+          {
+            "node": "Invoke Sub-WF 3 Change Order Generator",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Feedback Internal Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invoke Sub-WF 3 Change Order Generator": {
+      "main": [
+        [
+          {
+            "node": "Link Change Order to Revision Cycle",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Feedback Internal Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link Change Order to Revision Cycle": {
+      "main": [
+        [
+          {
+            "node": "Respond Change Order Triggered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Rejected Unauthorized Attempt": {
+      "main": [
+        [
+          {
+            "node": "Email Primary Approver Unauthorized Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Primary Approver Unauthorized Alert": {
+      "main": [
+        [
+          {
+            "node": "Notify Sink Unauthorized Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sink Unauthorized Feedback": {
+      "main": [
+        [
+          {
+            "node": "Respond Unauthorized Approver 403",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Approval Receipt PDF": {
+      "main": [
+        [
+          {
+            "node": "Record Approval PDF Key in Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Approval PDF Key in Postgres": {
+      "main": [
+        [
+          {
+            "node": "Notify Sink Milestone Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sink Milestone Approved": {
+      "main": [
+        [
+          {
+            "node": "Respond Milestone Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Client Feedback Form": {
+      "main": [
+        [
+          {
+            "node": "Forward Client Feedback Form to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "__SUB3_WORKFLOW_ID__"
+  },
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "nodeGroups": [
+    {
+      "id": "e24d886c-6d53-4b83-9a26-e469329f153b",
+      "name": "Block Unauthorized Approver",
+      "nodeIds": [
+        "925f86cb-781e-4f48-a053-a8cb57ef169c",
+        "2edffe5d-363f-4258-ac89-aa04e123f00d",
+        "c9431c67-ffb2-4c56-bf66-ee6c30f8b37b",
+        "0339d6f6-ee15-40c2-a51f-f3a2d10ea90f"
+      ],
+      "description": "Logs blocked attempt without incrementing revision cap, alerts locked approver, and returns HTTP 403."
+    },
+    {
+      "id": "c97b754b-8c81-42d1-b296-a1b0fba78923",
+      "name": "Dispatch Approval Receipt PDF",
+      "nodeIds": [
+        "6a6976e4-6951-4a12-9bf8-5f86935ce8bc",
+        "6f5d50cf-b86c-44f4-9bc7-79f4e1d90d4c",
+        "cd81b03c-ebab-4f47-92e3-4b4214d1d83f",
+        "82bbf7cd-8cfc-4350-8623-fc2a4d190b1e"
+      ],
+      "description": "Emails Gotenberg Approval Receipt PDF via Mailpit, records MinIO key in Postgres, and responds HTTP 200."
+    },
+    {
+      "id": "b80d3be0-427f-4499-a436-f65d8563f871",
+      "name": "Notify Accepted Revision Round",
+      "nodeIds": [
+        "6e4883ce-0589-4c76-918a-e03eb92b0df9",
+        "e90621a5-321a-4fc5-9642-9a39344f073c",
+        "df649ecb-c386-4be0-923e-08cfc66ef039"
+      ],
+      "description": "Notifies agency PM and ops sink of accepted within-cap revision round and returns updated counts."
+    },
+    {
+      "id": "028df95d-90d1-4c34-ac7e-28fa3baa6f23",
+      "name": "Finalize Change Order Link",
+      "nodeIds": [
+        "de707ed9-1f26-4eba-a61e-44e44a99720c",
+        "9f9d9352-8c2d-4439-b8ff-66f44104f367"
+      ],
+      "description": "Links generated Change Order code to overage revision cycle and responds HTTP 200 with hold details."
+    }
+  ],
+  "pinData": null,
+  "sourceWorkflowId": null,
+  "tags": [
+    {
+      "name": "agency-approval-gate"
+    },
+    {
+      "name": "subworkflow"
+    }
+  ],
+  "versionMetadata": {
+    "name": "Initial version",
+    "description": "Created with 35 nodes: Receive Client Feedback Webhook, Validate Client Feedback Payload, Is Feedback Payload Valid, Lookup Milestone and Single Approver, Is Milestone Found and 30 more"
   }
-]
+}

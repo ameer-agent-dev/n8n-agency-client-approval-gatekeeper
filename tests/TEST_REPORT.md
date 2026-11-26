@@ -1,4 +1,4 @@
-# Project 08 End-to-End Verification Report
+# n8n-agency-client-approval-gatekeeper End-to-End Verification Report
 
 - **Project:** `n8n-08-agency-sla-revision-change-order`
 - **PostgreSQL Schema:** `proj08_agency`
@@ -26,7 +26,7 @@
 | Milestone Code | Project | Locked Approver | Revisions | Status | Approval Receipt PDF (MinIO) |
 | :--- | :--- | :--- | :---: | :--- | :--- |
 | `MS-HOME-20261126163951` | `PRJ-ACME-2026` | `elena.approver@client.local` | `2/3` | `APPROVED` | `approval-receipts/PRJ-ACME-2026/approval_receipt_MS-HOME-20261126163951_1752.pdf` |
-| `MS-SLA-20261126163951` | `PRJ-NOVA-2026` | `marcus.approver@nova.local` | `0/2` | `QUEUED_PAUSED` | `—` |
+| `MS-SLA-20261126163951` | `PRJ-NOVA-2026` | `marcus.approver@nova.local` | `0/2` | `QUEUED_PAUSED` | `-` |
 
 ---
 
@@ -40,32 +40,8 @@
 ### SLA Timers
 | Milestone Code | Escalation Stage | SLA Status | Account Lead HITL Decision |
 | :--- | :--- | :--- | :--- |
-| `MS-HOME-20261126163951` | `COMPLETED` | `COMPLETED` | `—` |
+| `MS-HOME-20261126163951` | `COMPLETED` | `COMPLETED` | `-` |
 | `MS-SLA-20261126163951` | `PAUSED_QUEUED` | `QUEUED_PAUSED` | `Send Queue-Pause Notice` |
 
 ---
 
-## 4. Captured Live n8n Executions (`n8n_app.execution_entity`)
-
-| Execution ID | Workflow ID | Workflow Name | Status | Mode | Started At (UTC) |
-| :--- | :--- | :--- | :---: | :--- | :--- |
-| `1761` | `SlTDCDhO78qGwvKE` | Monitor Client Feedback SLA and Queue Pause | `success` | `integrated` | `2026-11-26T16:40:14.387+00:00` |
-| `1760` | `cZClfDYNDhkQUcEN` | Orchestrate Agency Milestone Gatekeeper | `success` | `webhook` | `2026-11-26T16:40:14.29+00:00` |
-| `1759` | `yvwcJKwmX1s8EnAS` | Enforce Single Approver and Route Revisions | `success` | `webhook` | `2026-11-26T16:40:14.174+00:00` |
-| `1758` | `SlTDCDhO78qGwvKE` | Monitor Client Feedback SLA and Queue Pause | `success` | `webhook` | `2026-11-26T16:40:13.063+00:00` |
-| `1757` | `SlTDCDhO78qGwvKE` | Monitor Client Feedback SLA and Queue Pause | `success` | `webhook` | `2026-11-26T16:40:12.004+00:00` |
-| `1756` | `SlTDCDhO78qGwvKE` | Monitor Client Feedback SLA and Queue Pause | `success` | `webhook` | `2026-11-26T16:40:10.234+00:00` |
-| `1755` | `SlTDCDhO78qGwvKE` | Monitor Client Feedback SLA and Queue Pause | `success` | `webhook` | `2026-11-26T16:40:08.682+00:00` |
-| `1754` | `SlTDCDhO78qGwvKE` | Monitor Client Feedback SLA and Queue Pause | `success` | `integrated` | `2026-11-26T16:40:06.85+00:00` |
-| `1753` | `cZClfDYNDhkQUcEN` | Orchestrate Agency Milestone Gatekeeper | `success` | `webhook` | `2026-11-26T16:40:06.699+00:00` |
-| `1752` | `yvwcJKwmX1s8EnAS` | Enforce Single Approver and Route Revisions | `success` | `webhook` | `2026-11-26T16:40:05.126+00:00` |
-| `1751` | `uwiFeLx2h9zAyJ6m` | Generate Agency Change Order and Handle Sign-Off | `success` | `webhook` | `2026-11-26T16:40:04.253+00:00` |
-| `1750` | `uwiFeLx2h9zAyJ6m` | Generate Agency Change Order and Handle Sign-Off | `success` | `webhook` | `2026-11-26T16:40:03.978+00:00` |
-| `1749` | `uwiFeLx2h9zAyJ6m` | Generate Agency Change Order and Handle Sign-Off | `success` | `webhook` | `2026-11-26T16:40:03.624+00:00` |
-| `1748` | `uwiFeLx2h9zAyJ6m` | Generate Agency Change Order and Handle Sign-Off | `success` | `integrated` | `2026-11-26T16:40:01.468+00:00` |
-| `1747` | `yvwcJKwmX1s8EnAS` | Enforce Single Approver and Route Revisions | `success` | `webhook` | `2026-11-26T16:40:01.23+00:00` |
-| `1746` | `yvwcJKwmX1s8EnAS` | Enforce Single Approver and Route Revisions | `success` | `webhook` | `2026-11-26T16:39:59.055+00:00` |
-| `1745` | `yvwcJKwmX1s8EnAS` | Enforce Single Approver and Route Revisions | `success` | `webhook` | `2026-11-26T16:39:58.799+00:00` |
-| `1744` | `yvwcJKwmX1s8EnAS` | Enforce Single Approver and Route Revisions | `success` | `webhook` | `2026-11-26T16:39:56.573+00:00` |
-| `1743` | `SlTDCDhO78qGwvKE` | Monitor Client Feedback SLA and Queue Pause | `success` | `integrated` | `2026-11-26T16:39:54.79+00:00` |
-| `1742` | `cZClfDYNDhkQUcEN` | Orchestrate Agency Milestone Gatekeeper | `success` | `webhook` | `2026-11-26T16:39:54.526+00:00` |

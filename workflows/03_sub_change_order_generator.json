@@ -1,1524 +1,1464 @@
-Postgres 16 is outside the supported range and receives compatibility support only. Upgrade to Postgres 17 or newer.
-Acquiring database migration lock...
-[
-  {
-    "updatedAt": "2026-11-26T16:17:04.878Z",
-    "createdAt": "2026-11-26T16:11:12.897Z",
-    "id": "uwiFeLx2h9zAyJ6m",
-    "name": "Generate Agency Change Order and Handle Sign-Off",
-    "description": "Computes NUMERIC(12,2) overage fees from Postgres rate cards, renders Gotenberg Change Order PDFs archived to MinIO agency-artifacts, emails tokenized e-acceptance links, handles PM sign-off and client acceptance, and owns the Error Trigger.",
-    "active": true,
-    "isArchived": false,
-    "nodes": [
-      {
-        "id": "427cecc3-043f-419d-91eb-4a1c12705960",
-        "name": "When Called for Change Order",
-        "type": "n8n-nodes-base.executeWorkflowTrigger",
-        "typeVersion": 1.3,
-        "position": [
-          0,
-          80
-        ],
-        "parameters": {
-          "inputSource": "workflowInputs",
-          "workflowInputs": {
-            "values": [
-              {
-                "name": "milestone_id",
-                "type": "number"
-              },
-              {
-                "name": "milestone_code",
-                "type": "string"
-              },
-              {
-                "name": "project_code",
-                "type": "string"
-              },
-              {
-                "name": "revision_round_requested",
-                "type": "number"
-              },
-              {
-                "name": "submitter_email",
-                "type": "string"
-              },
-              {
-                "name": "feedback_summary",
-                "type": "string"
-              },
-              {
-                "name": "extra_hours",
-                "type": "number"
-              }
-            ]
-          }
+{
+  "name": "[Agency Approval Gate] 4. Change Order PDF & Sign-Off",
+  "description": "Computes NUMERIC(12,2) overage fees from Postgres rate cards, renders Gotenberg Change Order PDFs archived to MinIO agency-artifacts, emails tokenized e-acceptance links, handles PM sign-off and client acceptance, and owns the Error Trigger.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "427cecc3-043f-419d-91eb-4a1c12705960",
+      "name": "When Called for Change Order",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "milestone_id",
+              "type": "number"
+            },
+            {
+              "name": "milestone_code",
+              "type": "string"
+            },
+            {
+              "name": "project_code",
+              "type": "string"
+            },
+            {
+              "name": "revision_round_requested",
+              "type": "number"
+            },
+            {
+              "name": "submitter_email",
+              "type": "string"
+            },
+            {
+              "name": "feedback_summary",
+              "type": "string"
+            },
+            {
+              "name": "extra_hours",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "58ee8b21-fd10-4bb8-a347-615e71d203c1",
+      "name": "Compute Overage Fee and Place Hold",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        272,
+        192
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH target AS (SELECT m.id AS milestone_id, m.milestone_code, m.title AS milestone_title, m.project_id, m.project_code, m.approver_email, m.max_rounds, p.client_name, p.project_name, p.approver_name, p.pm_email, p.hourly_rate, p.overage_flat_fee FROM proj08_agency.deliverable_milestones m JOIN proj08_agency.projects p ON p.id = m.project_id WHERE m.milestone_code = $1 LIMIT 1), calc AS (SELECT t.*, GREATEST(0, COALESCE($4::numeric(12,2), 0.00))::numeric(12,2) AS calc_extra_hours, (t.overage_flat_fee + ROUND(GREATEST(0, COALESCE($4::numeric(12,2), 0.00)) * t.hourly_rate, 2))::numeric(12,2) AS calc_overage_fee, ('CO-' || t.milestone_code || '-R' || $2::integer::text || '-' || $5::text) AS gen_co_code, md5(t.milestone_code || ':' || $2::integer::text || ':' || $5::text || ':' || clock_timestamp()::text) AS gen_token FROM target t), ins_co AS (INSERT INTO proj08_agency.change_orders (co_code, milestone_id, milestone_code, project_id, project_code, revision_round_requested, included_max_rounds, hourly_rate, base_overage_fee, extra_hours, overage_fee, currency, scope_notes, approver_email, pm_email, acceptance_token, status, metadata) SELECT c.gen_co_code, c.milestone_id, c.milestone_code, c.project_id, c.project_code, $2::integer, c.max_rounds, c.hourly_rate, c.overage_flat_fee, c.calc_extra_hours, c.calc_overage_fee, 'USD', COALESCE($3::text, ''), c.approver_email, c.pm_email, c.gen_token, 'ISSUED_AWAITING_ACCEPTANCE', jsonb_build_object('co_execution_id', $5::text, 'client_name', c.client_name, 'project_name', c.project_name) FROM calc c RETURNING *), upd_ms AS (UPDATE proj08_agency.deliverable_milestones m SET status = 'HOLD_AWAITING_CO', updated_at = NOW() FROM calc c WHERE m.id = c.milestone_id RETURNING m.id, m.status), upd_sla AS (UPDATE proj08_agency.sla_timers s SET sla_status = 'PAUSED_FOR_CO', updated_at = NOW() FROM calc c WHERE s.milestone_id = c.milestone_id RETURNING s.id) SELECT co.id AS co_id, co.co_code, co.milestone_id, co.milestone_code, c.milestone_title, co.project_code, c.client_name, c.project_name, c.approver_name, co.approver_email, co.pm_email, co.revision_round_requested, co.included_max_rounds, to_char(co.hourly_rate, 'FM999999990.00') AS hourly_rate_str, to_char(co.base_overage_fee, 'FM999999990.00') AS base_overage_fee_str, to_char(co.extra_hours, 'FM999999990.00') AS extra_hours_str, to_char(co.overage_fee, 'FM999999990.00') AS overage_fee_str, co.scope_notes, co.acceptance_token, co.status AS co_status, u.status AS milestone_status FROM ins_co co JOIN calc c ON c.milestone_id = co.milestone_id JOIN upd_ms u ON u.id = co.milestone_id",
+        "options": {
+          "queryReplacement": "={{ [String($('When Called for Change Order').item.json.milestone_code || '').trim(), Number($('When Called for Change Order').item.json.revision_round_requested || 3), String($('When Called for Change Order').item.json.feedback_summary || 'Additional out-of-scope revision round').trim(), Number($('When Called for Change Order').item.json.extra_hours || 0), String($execution.id || Date.now())] }}"
         }
       },
-      {
-        "id": "58ee8b21-fd10-4bb8-a347-615e71d203c1",
-        "name": "Compute Overage Fee and Place Hold",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          272,
-          192
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "WITH target AS (SELECT m.id AS milestone_id, m.milestone_code, m.title AS milestone_title, m.project_id, m.project_code, m.approver_email, m.max_rounds, p.client_name, p.project_name, p.approver_name, p.pm_email, p.hourly_rate, p.overage_flat_fee FROM proj08_agency.deliverable_milestones m JOIN proj08_agency.projects p ON p.id = m.project_id WHERE m.milestone_code = $1 LIMIT 1), calc AS (SELECT t.*, GREATEST(0, COALESCE($4::numeric(12,2), 0.00))::numeric(12,2) AS calc_extra_hours, (t.overage_flat_fee + ROUND(GREATEST(0, COALESCE($4::numeric(12,2), 0.00)) * t.hourly_rate, 2))::numeric(12,2) AS calc_overage_fee, ('CO-' || t.milestone_code || '-R' || $2::integer::text || '-' || $5::text) AS gen_co_code, md5(t.milestone_code || ':' || $2::integer::text || ':' || $5::text || ':' || clock_timestamp()::text) AS gen_token FROM target t), ins_co AS (INSERT INTO proj08_agency.change_orders (co_code, milestone_id, milestone_code, project_id, project_code, revision_round_requested, included_max_rounds, hourly_rate, base_overage_fee, extra_hours, overage_fee, currency, scope_notes, approver_email, pm_email, acceptance_token, status, metadata) SELECT c.gen_co_code, c.milestone_id, c.milestone_code, c.project_id, c.project_code, $2::integer, c.max_rounds, c.hourly_rate, c.overage_flat_fee, c.calc_extra_hours, c.calc_overage_fee, 'USD', COALESCE($3::text, ''), c.approver_email, c.pm_email, c.gen_token, 'ISSUED_AWAITING_ACCEPTANCE', jsonb_build_object('co_execution_id', $5::text, 'client_name', c.client_name, 'project_name', c.project_name) FROM calc c RETURNING *), upd_ms AS (UPDATE proj08_agency.deliverable_milestones m SET status = 'HOLD_AWAITING_CO', updated_at = NOW() FROM calc c WHERE m.id = c.milestone_id RETURNING m.id, m.status), upd_sla AS (UPDATE proj08_agency.sla_timers s SET sla_status = 'PAUSED_FOR_CO', updated_at = NOW() FROM calc c WHERE s.milestone_id = c.milestone_id RETURNING s.id) SELECT co.id AS co_id, co.co_code, co.milestone_id, co.milestone_code, c.milestone_title, co.project_code, c.client_name, c.project_name, c.approver_name, co.approver_email, co.pm_email, co.revision_round_requested, co.included_max_rounds, to_char(co.hourly_rate, 'FM999999990.00') AS hourly_rate_str, to_char(co.base_overage_fee, 'FM999999990.00') AS base_overage_fee_str, to_char(co.extra_hours, 'FM999999990.00') AS extra_hours_str, to_char(co.overage_fee, 'FM999999990.00') AS overage_fee_str, co.scope_notes, co.acceptance_token, co.status AS co_status, u.status AS milestone_status FROM ins_co co JOIN calc c ON c.milestone_id = co.milestone_id JOIN upd_ms u ON u.id = co.milestone_id",
-          "options": {
-            "queryReplacement": "={{ [String($('When Called for Change Order').item.json.milestone_code || '').trim(), Number($('When Called for Change Order').item.json.revision_round_requested || 3), String($('When Called for Change Order').item.json.feedback_summary || 'Additional out-of-scope revision round').trim(), Number($('When Called for Change Order').item.json.extra_hours || 0), String($execution.id || Date.now())] }}"
-          }
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      }
+    },
+    {
+      "id": "c51c03b2-3bb4-4bd3-b3c9-e2cfb512e6d5",
+      "name": "Build Change Order HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        192
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const co = $('Compute Overage Fee and Place Hold').first().json || {};\nif (!co.co_id) { throw new Error('CHANGE_ORDER_MILESTONE_NOT_FOUND'); }\nconst issuedAt = new Date().toISOString();\nconst esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nlet html = '<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>';\nhtml += 'body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:36px;line-height:1.5;}';\nhtml += 'h1{color:#1e3a8a;border-bottom:3px solid #2563eb;padding-bottom:10px;margin-bottom:8px;}';\nhtml += '.banner{background:#fff7ed;border:1px solid #fdba74;padding:14px;border-radius:6px;margin:16px 0;}';\nhtml += 'table{width:100%;border-collapse:collapse;margin-top:14px;}';\nhtml += 'th,td{border:1px solid #cbd5e1;padding:10px;text-align:left;}';\nhtml += 'th{background:#f1f5f9;width:38%;}';\nhtml += '.total{background:#eff6ff;font-weight:bold;font-size:15px;}';\nhtml += '.token{background:#f8fafc;border:1px dashed #64748b;padding:12px;margin-top:16px;font-family:monospace;font-size:12px;}';\nhtml += '.footer{margin-top:26px;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:10px;}';\nhtml += '</style></head><body>';\nhtml += '<h1>FORMAL SCOPE CHANGE ORDER</h1>';\nhtml += '<div class=\"banner\"><strong>Production Status:</strong> HOLD_AWAITING_CO (Production paused pending client e-acceptance)<br/>';\nhtml += '<strong>Change Order Code:</strong> ' + esc(co.co_code) + '<br/>';\nhtml += '<strong>Issued At (UTC):</strong> ' + esc(issuedAt) + '</div>';\nhtml += '<p>Prepared for <strong>' + esc(co.client_name) + '</strong> — Designated Approver: <strong>' + esc(co.approver_name) + '</strong> (' + esc(co.approver_email) + ').</p>';\nhtml += '<p>The requested revision cycle exceeds the included revision allowance under the Master Services Agreement. Production is held until this Change Order is e-accepted.</p>';\nhtml += '<table>';\nhtml += '<tr><th>Project</th><td>' + esc(co.project_code) + ' — ' + esc(co.project_name) + '</td></tr>';\nhtml += '<tr><th>Deliverable Milestone</th><td>' + esc(co.milestone_code) + ' — ' + esc(co.milestone_title) + '</td></tr>';\nhtml += '<tr><th>Revision Cap vs. Requested</th><td>Round ' + esc(co.revision_round_requested) + ' requested (' + esc(co.included_max_rounds) + ' included rounds exhausted)</td></tr>';\nhtml += '<tr><th>Contracted Rate Card</th><td>$' + esc(co.hourly_rate_str) + ' USD / hour</td></tr>';\nhtml += '<tr><th>Base Overage Revision Fee</th><td>$' + esc(co.base_overage_fee_str) + ' USD</td></tr>';\nhtml += '<tr><th>Additional Estimated Hours</th><td>' + esc(co.extra_hours_str) + ' hrs</td></tr>';\nhtml += '<tr class=\"total\"><th>Total Change Order Fee</th><td>$' + esc(co.overage_fee_str) + ' USD</td></tr>';\nhtml += '<tr><th>Requested Scope Notes</th><td>' + esc(co.scope_notes) + '</td></tr>';\nhtml += '</table>';\nhtml += '<div class=\"token\"><strong>Tokenized Client E-Acceptance</strong><br/>';\nhtml += 'Form URL: ' + ($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/form/p08/accept-co-form<br/>';\nhtml += 'Webhook: POST ' + ($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/accept-co<br/>';\nhtml += 'Change Order Code: ' + esc(co.co_code) + '<br/>';\nhtml += 'Acceptance Token: ' + esc(co.acceptance_token) + '</div>';\nhtml += '<div class=\"footer\">Generated deterministically by n8n Agency SLA & Revision-Cap Gatekeeper ($0/mo Gotenberg Chromium PDF Engine).</div>';\nhtml += '</body></html>';\nconst htmlBin = await this.helpers.prepareBinaryData(Buffer.from(html, 'utf8'), 'index.html', 'text/html');\nhtmlBin.fileName = 'index.html';\nhtmlBin.fileExtension = 'html';\nhtmlBin.mimeType = 'text/html';\nreturn [{ json: { co_id: co.co_id, co_code: co.co_code, issued_at: issuedAt }, binary: { index_html: htmlBin } }];"
+      }
+    },
+    {
+      "id": "9d8b8e59-bb44-4ceb-b192-ca7692a350f6",
+      "name": "Render Change Order PDF via Gotenberg",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        192
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_GOTENBERG_URL || 'http://gotenberg:3000') + '/forms/chromium/convert/html' }}",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "index_html"
+            }
+          ]
         },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        }
-      },
-      {
-        "id": "c51c03b2-3bb4-4bd3-b3c9-e2cfb512e6d5",
-        "name": "Build Change Order HTML",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          496,
-          192
-        ],
-        "parameters": {
-          "mode": "runOnceForAllItems",
-          "language": "javaScript",
-          "jsCode": "const co = $('Compute Overage Fee and Place Hold').first().json || {};\nif (!co.co_id) { throw new Error('CHANGE_ORDER_MILESTONE_NOT_FOUND'); }\nconst issuedAt = new Date().toISOString();\nconst esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nlet html = '<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>';\nhtml += 'body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:36px;line-height:1.5;}';\nhtml += 'h1{color:#1e3a8a;border-bottom:3px solid #2563eb;padding-bottom:10px;margin-bottom:8px;}';\nhtml += '.banner{background:#fff7ed;border:1px solid #fdba74;padding:14px;border-radius:6px;margin:16px 0;}';\nhtml += 'table{width:100%;border-collapse:collapse;margin-top:14px;}';\nhtml += 'th,td{border:1px solid #cbd5e1;padding:10px;text-align:left;}';\nhtml += 'th{background:#f1f5f9;width:38%;}';\nhtml += '.total{background:#eff6ff;font-weight:bold;font-size:15px;}';\nhtml += '.token{background:#f8fafc;border:1px dashed #64748b;padding:12px;margin-top:16px;font-family:monospace;font-size:12px;}';\nhtml += '.footer{margin-top:26px;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:10px;}';\nhtml += '</style></head><body>';\nhtml += '<h1>FORMAL SCOPE CHANGE ORDER</h1>';\nhtml += '<div class=\"banner\"><strong>Production Status:</strong> HOLD_AWAITING_CO (Production paused pending client e-acceptance)<br/>';\nhtml += '<strong>Change Order Code:</strong> ' + esc(co.co_code) + '<br/>';\nhtml += '<strong>Issued At (UTC):</strong> ' + esc(issuedAt) + '</div>';\nhtml += '<p>Prepared for <strong>' + esc(co.client_name) + '</strong> — Designated Approver: <strong>' + esc(co.approver_name) + '</strong> (' + esc(co.approver_email) + ').</p>';\nhtml += '<p>The requested revision cycle exceeds the included revision allowance under the Master Services Agreement. Production is held until this Change Order is e-accepted.</p>';\nhtml += '<table>';\nhtml += '<tr><th>Project</th><td>' + esc(co.project_code) + ' — ' + esc(co.project_name) + '</td></tr>';\nhtml += '<tr><th>Deliverable Milestone</th><td>' + esc(co.milestone_code) + ' — ' + esc(co.milestone_title) + '</td></tr>';\nhtml += '<tr><th>Revision Cap vs. Requested</th><td>Round ' + esc(co.revision_round_requested) + ' requested (' + esc(co.included_max_rounds) + ' included rounds exhausted)</td></tr>';\nhtml += '<tr><th>Contracted Rate Card</th><td>$' + esc(co.hourly_rate_str) + ' USD / hour</td></tr>';\nhtml += '<tr><th>Base Overage Revision Fee</th><td>$' + esc(co.base_overage_fee_str) + ' USD</td></tr>';\nhtml += '<tr><th>Additional Estimated Hours</th><td>' + esc(co.extra_hours_str) + ' hrs</td></tr>';\nhtml += '<tr class=\"total\"><th>Total Change Order Fee</th><td>$' + esc(co.overage_fee_str) + ' USD</td></tr>';\nhtml += '<tr><th>Requested Scope Notes</th><td>' + esc(co.scope_notes) + '</td></tr>';\nhtml += '</table>';\nhtml += '<div class=\"token\"><strong>Tokenized Client E-Acceptance</strong><br/>';\nhtml += 'Form URL: http://localhost:5678/form/p08/accept-co-form<br/>';\nhtml += 'Webhook: POST http://localhost:5678/webhook/p08/accept-co<br/>';\nhtml += 'Change Order Code: ' + esc(co.co_code) + '<br/>';\nhtml += 'Acceptance Token: ' + esc(co.acceptance_token) + '</div>';\nhtml += '<div class=\"footer\">Generated deterministically by n8n Agency SLA & Revision-Cap Gatekeeper ($0/mo Gotenberg Chromium PDF Engine).</div>';\nhtml += '</body></html>';\nconst htmlBin = await this.helpers.prepareBinaryData(Buffer.from(html, 'utf8'), 'index.html', 'text/html');\nhtmlBin.fileName = 'index.html';\nhtmlBin.fileExtension = 'html';\nhtmlBin.mimeType = 'text/html';\nreturn [{ json: { co_id: co.co_id, co_code: co.co_code, issued_at: issuedAt }, binary: { index_html: htmlBin } }];"
-        }
-      },
-      {
-        "id": "9d8b8e59-bb44-4ceb-b192-ca7692a350f6",
-        "name": "Render Change Order PDF via Gotenberg",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          720,
-          192
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_GOTENBERG_URL || 'http://gotenberg:3000') + '/forms/chromium/convert/html' }}",
-          "sendBody": true,
-          "contentType": "multipart-form-data",
-          "bodyParameters": {
-            "parameters": [
-              {
-                "parameterType": "formBinaryData",
-                "name": "files",
-                "inputDataFieldName": "index_html"
-              }
-            ]
-          },
-          "options": {
-            "timeout": 30000,
+        "options": {
+          "timeout": 30000,
+          "response": {
             "response": {
-              "response": {
-                "responseFormat": "file",
-                "outputPropertyName": "pdf_data"
-              }
+              "responseFormat": "file",
+              "outputPropertyName": "pdf_data"
             }
           }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 1000
-      },
-      {
-        "id": "64da53ba-71ca-4d5f-9c9e-4fbea194d415",
-        "name": "Name Change Order PDF Binary",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          752,
-          80
-        ],
-        "parameters": {
-          "mode": "runOnceForAllItems",
-          "language": "javaScript",
-          "jsCode": "const co = $('Compute Overage Fee and Place Hold').first().json;\nconst pdfBuf = await this.helpers.getBinaryDataBuffer(0, 'pdf_data');\nconst safeCo = String(co.co_code || 'CO').replace(/[^A-Za-z0-9_-]/g, '_');\nconst safeProj = String(co.project_code || 'PROJECT').replace(/[^A-Za-z0-9_-]/g, '_');\nconst fileName = 'change_order_' + safeCo + '.pdf';\nconst minioFolder = 'change-orders/' + safeProj;\nconst pdfBin = await this.helpers.prepareBinaryData(pdfBuf, fileName, 'application/pdf');\npdfBin.fileName = fileName;\npdfBin.fileExtension = 'pdf';\npdfBin.mimeType = 'application/pdf';\nreturn [{\n  json: {\n    co_id: co.co_id,\n    co_code: co.co_code,\n    milestone_id: co.milestone_id,\n    milestone_code: co.milestone_code,\n    milestone_title: co.milestone_title,\n    project_code: co.project_code,\n    client_name: co.client_name,\n    approver_name: co.approver_name,\n    approver_email: co.approver_email,\n    pm_email: co.pm_email,\n    revision_round_requested: co.revision_round_requested,\n    included_max_rounds: co.included_max_rounds,\n    hourly_rate_str: co.hourly_rate_str,\n    base_overage_fee_str: co.base_overage_fee_str,\n    overage_fee_str: co.overage_fee_str,\n    acceptance_token: co.acceptance_token,\n    file_name: fileName,\n    minio_folder: minioFolder,\n    pdf_minio_key: minioFolder + '/' + fileName,\n    pdf_size_bytes: pdfBuf.length\n  },\n  binary: { pdf_data: pdfBin }\n}];"
         }
       },
-      {
-        "id": "009b6bfa-a403-4ec5-8ccb-813d8de49107",
-        "name": "Archive Change Order PDF to MinIO",
-        "type": "n8n-nodes-base.s3",
-        "typeVersion": 1,
-        "position": [
-          976,
-          0
-        ],
-        "parameters": {
-          "resource": "file",
-          "operation": "upload",
-          "bucketName": "agency-artifacts",
-          "binaryData": true,
-          "binaryPropertyName": "pdf_data",
-          "additionalFields": {
-            "parentFolderKey": "={{ $('Name Change Order PDF Binary').item.json.minio_folder }}"
-          }
-        },
-        "credentials": {
-          "s3": {
-            "id": "cred_shared_minio_s3_01",
-            "name": "Shared MinIO S3"
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 2,
-        "waitBetweenTries": 1000,
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "99b5ac6d-a6c9-4eed-9abd-185e27254967",
-        "name": "Merge Change Order PDF Binary",
-        "type": "n8n-nodes-base.merge",
-        "typeVersion": 3.2,
-        "position": [
-          1200,
-          80
-        ],
-        "parameters": {
-          "mode": "combine",
-          "combineBy": "combineByPosition"
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "64da53ba-71ca-4d5f-9c9e-4fbea194d415",
+      "name": "Name Change Order PDF Binary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        752,
+        80
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const co = $('Compute Overage Fee and Place Hold').first().json;\nconst pdfBuf = await this.helpers.getBinaryDataBuffer(0, 'pdf_data');\nconst safeCo = String(co.co_code || 'CO').replace(/[^A-Za-z0-9_-]/g, '_');\nconst safeProj = String(co.project_code || 'PROJECT').replace(/[^A-Za-z0-9_-]/g, '_');\nconst fileName = 'change_order_' + safeCo + '.pdf';\nconst minioFolder = 'change-orders/' + safeProj;\nconst pdfBin = await this.helpers.prepareBinaryData(pdfBuf, fileName, 'application/pdf');\npdfBin.fileName = fileName;\npdfBin.fileExtension = 'pdf';\npdfBin.mimeType = 'application/pdf';\nreturn [{\n  json: {\n    co_id: co.co_id,\n    co_code: co.co_code,\n    milestone_id: co.milestone_id,\n    milestone_code: co.milestone_code,\n    milestone_title: co.milestone_title,\n    project_code: co.project_code,\n    client_name: co.client_name,\n    approver_name: co.approver_name,\n    approver_email: co.approver_email,\n    pm_email: co.pm_email,\n    revision_round_requested: co.revision_round_requested,\n    included_max_rounds: co.included_max_rounds,\n    hourly_rate_str: co.hourly_rate_str,\n    base_overage_fee_str: co.base_overage_fee_str,\n    overage_fee_str: co.overage_fee_str,\n    acceptance_token: co.acceptance_token,\n    file_name: fileName,\n    minio_folder: minioFolder,\n    pdf_minio_key: minioFolder + '/' + fileName,\n    pdf_size_bytes: pdfBuf.length\n  },\n  binary: { pdf_data: pdfBin }\n}];"
+      }
+    },
+    {
+      "id": "009b6bfa-a403-4ec5-8ccb-813d8de49107",
+      "name": "Archive Change Order PDF to MinIO",
+      "type": "n8n-nodes-base.s3",
+      "typeVersion": 1,
+      "position": [
+        976,
+        0
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "bucketName": "agency-artifacts",
+        "binaryData": true,
+        "binaryPropertyName": "pdf_data",
+        "additionalFields": {
+          "parentFolderKey": "={{ $('Name Change Order PDF Binary').item.json.minio_folder }}"
         }
       },
-      {
-        "id": "23b4fe87-ab87-480d-b066-b1c9041704b1",
-        "name": "Email Change Order PDF to Client",
-        "type": "n8n-nodes-base.emailSend",
-        "typeVersion": 2.1,
-        "position": [
-          1472,
-          192
-        ],
-        "parameters": {
-          "operation": "send",
-          "fromEmail": "agency-ops@agency.local",
-          "toEmail": "={{ $('Name Change Order PDF Binary').item.json.approver_email }}",
-          "subject": "={{ 'Change Order ' + $('Name Change Order PDF Binary').item.json.co_code + ': Overage Revision Fee ($' + $('Name Change Order PDF Binary').item.json.overage_fee_str + ' USD) — ' + $('Name Change Order PDF Binary').item.json.milestone_code }}",
-          "emailFormat": "html",
-          "html": "={{ '<p>Hello ' + $('Name Change Order PDF Binary').item.json.approver_name + ',</p><p>Revision round <strong>' + $('Name Change Order PDF Binary').item.json.revision_round_requested + '</strong> for milestone <strong>' + $('Name Change Order PDF Binary').item.json.milestone_code + '</strong> exceeds the included <strong>' + $('Name Change Order PDF Binary').item.json.included_max_rounds + '</strong> revision rounds.</p><p>Production is currently on <strong>HOLD_AWAITING_CO</strong>. Please review the attached formal Change Order PDF (<code>' + $('Name Change Order PDF Binary').item.json.co_code + '</code>, Overage Fee: <strong>$' + $('Name Change Order PDF Binary').item.json.overage_fee_str + ' USD</strong> at contracted rate <strong>$' + $('Name Change Order PDF Binary').item.json.hourly_rate_str + '/hr</strong>).</p><p><strong>E-Acceptance Form:</strong> <a href=\"http://localhost:5678/form/p08/accept-co-form\">Accept Change Order</a><br/><strong>API Endpoint:</strong> <code>POST http://localhost:5678/webhook/p08/accept-co</code><br/><strong>Acceptance Token:</strong> <code>' + $('Name Change Order PDF Binary').item.json.acceptance_token + '</code></p>' }}",
-          "options": {
-            "appendAttribution": false,
-            "fileAttachments": "pdf_data"
-          }
-        },
-        "credentials": {
-          "smtp": {
-            "id": "cred_shared_smtp_01",
-            "name": "Shared Mailpit SMTP"
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 2,
-        "waitBetweenTries": 1000,
-        "webhookId": "2f95011d-60eb-4777-b9a2-be366c7b3751"
-      },
-      {
-        "id": "d283d109-99d6-48f3-a8a2-e0ff5b5dc6db",
-        "name": "Record Change Order PDF Key",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          1696,
-          192
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "UPDATE proj08_agency.change_orders SET pdf_minio_key = $2, client_email_sent = TRUE, updated_at = NOW() WHERE id = $1 RETURNING id, co_code, status, pdf_minio_key, acceptance_token, to_char(overage_fee, 'FM999999990.00') AS overage_fee_str",
-          "options": {
-            "queryReplacement": "={{ [$('Name Change Order PDF Binary').item.json.co_id, $('Name Change Order PDF Binary').item.json.pdf_minio_key] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
+      "credentials": {
+        "s3": {
+          "name": "MinIO S3"
         }
       },
-      {
-        "id": "f9255071-8945-40e8-86e9-28d6b7cd2adb",
-        "name": "Notify Sink Change Order Issued",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          1920,
-          192
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'change_order_issued', project: 'proj08_agency', co_id: $('Name Change Order PDF Binary').item.json.co_id, co_code: $('Name Change Order PDF Binary').item.json.co_code, milestone_code: $('Name Change Order PDF Binary').item.json.milestone_code, milestone_status: 'HOLD_AWAITING_CO', overage_fee: $('Name Change Order PDF Binary').item.json.overage_fee_str, hourly_rate: $('Name Change Order PDF Binary').item.json.hourly_rate_str, pdf_minio_key: $('Name Change Order PDF Binary').item.json.pdf_minio_key, pdf_size_bytes: $('Name Change Order PDF Binary').item.json.pdf_size_bytes, approver_email: $('Name Change Order PDF Binary').item.json.approver_email, pm_email: $('Name Change Order PDF Binary').item.json.pm_email, pm_signoff_url: 'http://localhost:5678/webhook/p08/pm-co-signoff', accept_co_url: 'http://localhost:5678/webhook/p08/accept-co', co_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
-          "options": {
-            "timeout": 8000
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 2,
-        "waitBetweenTries": 1000,
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "00e39682-119d-4671-b7b5-62529be4a761",
-        "name": "Return Change Order Result",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          2144,
-          192
-        ],
-        "parameters": {
-          "mode": "manual",
-          "includeOtherFields": false,
-          "assignments": {
-            "assignments": [
-              {
-                "id": "ok",
-                "name": "ok",
-                "value": "={{ true }}",
-                "type": "boolean"
-              },
-              {
-                "id": "cid",
-                "name": "co_id",
-                "value": "={{ $('Name Change Order PDF Binary').item.json.co_id }}",
-                "type": "number"
-              },
-              {
-                "id": "cc",
-                "name": "co_code",
-                "value": "={{ $('Name Change Order PDF Binary').item.json.co_code }}",
-                "type": "string"
-              },
-              {
-                "id": "mc",
-                "name": "milestone_code",
-                "value": "={{ $('Name Change Order PDF Binary').item.json.milestone_code }}",
-                "type": "string"
-              },
-              {
-                "id": "ms",
-                "name": "milestone_status",
-                "value": "HOLD_AWAITING_CO",
-                "type": "string"
-              },
-              {
-                "id": "of",
-                "name": "overage_fee",
-                "value": "={{ $('Name Change Order PDF Binary').item.json.overage_fee_str }}",
-                "type": "string"
-              },
-              {
-                "id": "hr",
-                "name": "hourly_rate",
-                "value": "={{ $('Name Change Order PDF Binary').item.json.hourly_rate_str }}",
-                "type": "string"
-              },
-              {
-                "id": "bf",
-                "name": "base_overage_fee",
-                "value": "={{ $('Name Change Order PDF Binary').item.json.base_overage_fee_str }}",
-                "type": "string"
-              },
-              {
-                "id": "tok",
-                "name": "acceptance_token",
-                "value": "={{ $('Name Change Order PDF Binary').item.json.acceptance_token }}",
-                "type": "string"
-              },
-              {
-                "id": "key",
-                "name": "pdf_minio_key",
-                "value": "={{ $('Name Change Order PDF Binary').item.json.pdf_minio_key }}",
-                "type": "string"
-              },
-              {
-                "id": "sz",
-                "name": "pdf_size_bytes",
-                "value": "={{ $('Name Change Order PDF Binary').item.json.pdf_size_bytes }}",
-                "type": "number"
-              },
-              {
-                "id": "em",
-                "name": "client_email_sent",
-                "value": "={{ true }}",
-                "type": "boolean"
-              },
-              {
-                "id": "ex",
-                "name": "co_execution_id",
-                "value": "={{ String($execution.id) }}",
-                "type": "string"
-              }
-            ]
-          }
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "99b5ac6d-a6c9-4eed-9abd-185e27254967",
+      "name": "Merge Change Order PDF Binary",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1200,
+        80
+      ],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition"
+      }
+    },
+    {
+      "id": "23b4fe87-ab87-480d-b066-b1c9041704b1",
+      "name": "Email Change Order PDF to Client",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1472,
+        192
+      ],
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "agency-ops@agency.local",
+        "toEmail": "={{ $('Name Change Order PDF Binary').item.json.approver_email }}",
+        "subject": "={{ 'Change Order ' + $('Name Change Order PDF Binary').item.json.co_code + ': Overage Revision Fee ($' + $('Name Change Order PDF Binary').item.json.overage_fee_str + ' USD) — ' + $('Name Change Order PDF Binary').item.json.milestone_code }}",
+        "emailFormat": "html",
+        "html": "={{ '<p>Hello ' + $('Name Change Order PDF Binary').item.json.approver_name + ',</p><p>Revision round <strong>' + $('Name Change Order PDF Binary').item.json.revision_round_requested + '</strong> for milestone <strong>' + $('Name Change Order PDF Binary').item.json.milestone_code + '</strong> exceeds the included <strong>' + $('Name Change Order PDF Binary').item.json.included_max_rounds + '</strong> revision rounds.</p><p>Production is currently on <strong>HOLD_AWAITING_CO</strong>. Please review the attached formal Change Order PDF (<code>' + $('Name Change Order PDF Binary').item.json.co_code + '</code>, Overage Fee: <strong>$' + $('Name Change Order PDF Binary').item.json.overage_fee_str + ' USD</strong> at contracted rate <strong>$' + $('Name Change Order PDF Binary').item.json.hourly_rate_str + '/hr</strong>).</p><p><strong>E-Acceptance Form:</strong> <a href=(($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + \"/form/p08/accept-co-form\")>Accept Change Order</a><br/><strong>API Endpoint:</strong> <code>POST ' + ($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/accept-co</code><br/><strong>Acceptance Token:</strong> <code>' + $('Name Change Order PDF Binary').item.json.acceptance_token + '</code></p>' }}",
+        "options": {
+          "appendAttribution": false,
+          "fileAttachments": "pdf_data"
         }
       },
-      {
-        "id": "6f0eaa73-6cbe-4042-900f-569e39be92b3",
-        "name": "Receive PM CO Sign-Off Webhook",
-        "type": "n8n-nodes-base.webhook",
-        "typeVersion": 2.2,
-        "position": [
-          0,
-          592
-        ],
-        "parameters": {
-          "httpMethod": "POST",
-          "path": "p08/pm-co-signoff",
-          "authentication": "none",
-          "responseMode": "responseNode"
-        },
-        "webhookId": "b5f5cb95-2263-45a9-8402-82b278f01fa7"
-      },
-      {
-        "id": "3fa39f12-edf0-4522-bad6-181954821c0c",
-        "name": "Validate PM CO Sign-Off Payload",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          224,
-          592
-        ],
-        "parameters": {
-          "mode": "manual",
-          "includeOtherFields": false,
-          "assignments": {
-            "assignments": [
-              {
-                "id": "val",
-                "name": "validation",
-                "type": "object",
-                "value": "={{ (() => { const body = $('Receive PM CO Sign-Off Webhook').item.json.body || $('Receive PM CO Sign-Off Webhook').item.json || {}; const errors = []; const coCode = String(body.co_code || '').trim(); const decision = String(body.decision || '').trim().toLowerCase(); const pmActor = String(body.pm_actor || 'pm.lead@agency.local').trim(); const notes = String(body.notes || '').trim(); if (!coCode) errors.push({ field: 'co_code', issue: 'required non-empty string' }); if (!['approve_co', 'cancel_co'].includes(decision)) errors.push({ field: 'decision', issue: 'must be approve_co or cancel_co' }); return { valid: errors.length === 0, co_code: coCode, decision, pm_actor: pmActor, notes, details: errors, requiredSchema: { co_code: 'string', decision: 'approve_co | cancel_co', pm_actor: 'string (optional)', notes: 'string (optional)' } }; })() }}"
-              }
-            ]
-          }
+      "credentials": {
+        "smtp": {
+          "name": "SMTP"
         }
       },
-      {
-        "id": "eb8ddeda-7bf8-4f01-8e46-6fbbf38946df",
-        "name": "Is PM Sign-Off Valid",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          448,
-          592
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "webhookId": "2f95011d-60eb-4777-b9a2-be366c7b3751"
+    },
+    {
+      "id": "d283d109-99d6-48f3-a8a2-e0ff5b5dc6db",
+      "name": "Record Change Order PDF Key",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1696,
+        192
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE proj08_agency.change_orders SET pdf_minio_key = $2, client_email_sent = TRUE, updated_at = NOW() WHERE id = $1 RETURNING id, co_code, status, pdf_minio_key, acceptance_token, to_char(overage_fee, 'FM999999990.00') AS overage_fee_str",
+        "options": {
+          "queryReplacement": "={{ [$('Name Change Order PDF Binary').item.json.co_id, $('Name Change Order PDF Binary').item.json.pdf_minio_key] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      }
+    },
+    {
+      "id": "f9255071-8945-40e8-86e9-28d6b7cd2adb",
+      "name": "Notify Sink Change Order Issued",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1920,
+        192
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'change_order_issued', project: 'proj08_agency', co_id: $('Name Change Order PDF Binary').item.json.co_id, co_code: $('Name Change Order PDF Binary').item.json.co_code, milestone_code: $('Name Change Order PDF Binary').item.json.milestone_code, milestone_status: 'HOLD_AWAITING_CO', overage_fee: $('Name Change Order PDF Binary').item.json.overage_fee_str, hourly_rate: $('Name Change Order PDF Binary').item.json.hourly_rate_str, pdf_minio_key: $('Name Change Order PDF Binary').item.json.pdf_minio_key, pdf_size_bytes: $('Name Change Order PDF Binary').item.json.pdf_size_bytes, approver_email: $('Name Change Order PDF Binary').item.json.approver_email, pm_email: $('Name Change Order PDF Binary').item.json.pm_email, pm_signoff_url: (($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/pm-co-signoff'), accept_co_url: (($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/accept-co'), co_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+        "options": {
+          "timeout": 8000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "00e39682-119d-4671-b7b5-62529be4a761",
+      "name": "Return Change Order Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2144,
+        192
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ok",
+              "name": "ok",
+              "value": "={{ true }}",
+              "type": "boolean"
             },
-            "conditions": [
-              {
-                "leftValue": "={{ $('Validate PM CO Sign-Off Payload').item.json.validation.valid }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "467ff5fc-38a2-41ad-8bde-2ce7fede3563",
-        "name": "Apply PM CO Sign-Off in Postgres",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          672,
-          496
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "WITH upd_co AS (UPDATE proj08_agency.change_orders SET pm_signed_off = ($2::text = 'approve_co'), pm_signed_by = $3::text, pm_signed_at = NOW(), pm_notes = $4::text, status = CASE WHEN $2::text = 'cancel_co' THEN 'CANCELLED_BY_PM' ELSE status END, updated_at = NOW() WHERE co_code = $1::text RETURNING *), upd_ms AS (UPDATE proj08_agency.deliverable_milestones m SET status = CASE WHEN $2::text = 'cancel_co' THEN 'AWAITING_CLIENT_FEEDBACK' ELSE m.status END, updated_at = NOW() FROM upd_co u WHERE m.id = u.milestone_id RETURNING m.id, m.status) SELECT u.id AS co_id, u.co_code, u.milestone_code, u.status AS co_status, u.pm_signed_off, u.pm_signed_by, u.pm_signed_at, to_char(u.overage_fee, 'FM999999990.00') AS overage_fee_str, m.status AS milestone_status FROM upd_co u JOIN upd_ms m ON m.id = u.milestone_id",
-          "options": {
-            "queryReplacement": "={{ [$('Validate PM CO Sign-Off Payload').item.json.validation.co_code, $('Validate PM CO Sign-Off Payload').item.json.validation.decision, $('Validate PM CO Sign-Off Payload').item.json.validation.pm_actor, $('Validate PM CO Sign-Off Payload').item.json.validation.notes] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "alwaysOutputData": true,
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "9873c7fc-3d91-4b94-ab1b-75a19a74907b",
-        "name": "Is PM Change Order Found",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          896,
-          400
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
+            {
+              "id": "cid",
+              "name": "co_id",
+              "value": "={{ $('Name Change Order PDF Binary').item.json.co_id }}",
+              "type": "number"
             },
-            "conditions": [
-              {
-                "leftValue": "={{ Boolean($('Apply PM CO Sign-Off in Postgres').item.json.co_id) }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "9e082c82-9ece-4cb5-91a4-089b53fc3e66",
-        "name": "Notify Sink PM CO Sign-Off",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          1168,
-          416
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'change_order_pm_signoff', project: 'proj08_agency', co_code: $('Apply PM CO Sign-Off in Postgres').item.json.co_code, milestone_code: $('Apply PM CO Sign-Off in Postgres').item.json.milestone_code, decision: $('Validate PM CO Sign-Off Payload').item.json.validation.decision, pm_signed_off: $('Apply PM CO Sign-Off in Postgres').item.json.pm_signed_off, pm_signed_by: $('Apply PM CO Sign-Off in Postgres').item.json.pm_signed_by, co_status: $('Apply PM CO Sign-Off in Postgres').item.json.co_status, milestone_status: $('Apply PM CO Sign-Off in Postgres').item.json.milestone_status, execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
-          "options": {
-            "timeout": 6000
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "b4eb590f-e5aa-4d6f-8422-d67ca586a756",
-        "name": "Respond PM CO Sign-Off Recorded",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1392,
-          416
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: true, co_id: $('Apply PM CO Sign-Off in Postgres').item.json.co_id, co_code: $('Apply PM CO Sign-Off in Postgres').item.json.co_code, milestone_code: $('Apply PM CO Sign-Off in Postgres').item.json.milestone_code, pm_signed_off: $('Apply PM CO Sign-Off in Postgres').item.json.pm_signed_off, pm_signed_by: $('Apply PM CO Sign-Off in Postgres').item.json.pm_signed_by, co_status: $('Apply PM CO Sign-Off in Postgres').item.json.co_status, milestone_status: $('Apply PM CO Sign-Off in Postgres').item.json.milestone_status, overage_fee: $('Apply PM CO Sign-Off in Postgres').item.json.overage_fee_str, execution_id: String($execution.id) }) }}",
-          "options": {
-            "responseCode": 200
-          }
-        }
-      },
-      {
-        "id": "0ab4c5dc-2158-4723-96fe-6d5ad0d4942c",
-        "name": "Respond PM CO Not Found",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1280,
-          496
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'not_found', message: 'Change Order not found', co_code: $('Validate PM CO Sign-Off Payload').item.json.validation.co_code }) }}",
-          "options": {
-            "responseCode": 404
-          }
-        }
-      },
-      {
-        "id": "e2b58298-2aad-4bb3-b796-9b2ec362d7bc",
-        "name": "Respond PM Sign-Off Validation Error",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          672,
-          688
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Invalid PM CO sign-off payload', details: $('Validate PM CO Sign-Off Payload').item.json.validation.details, request_schema: $('Validate PM CO Sign-Off Payload').item.json.validation.requiredSchema }) }}",
-          "options": {
-            "responseCode": 400
-          }
-        }
-      },
-      {
-        "id": "00bf979d-f0f7-4c81-b523-22a9729e7a87",
-        "name": "Respond PM Sign-Off DB Error",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          896,
-          592
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'database_error', message: String($json.error || 'Failed to record PM CO sign-off'), execution_id: String($execution.id) }) }}",
-          "options": {
-            "responseCode": 500
-          }
-        }
-      },
-      {
-        "id": "a87ea589-0dd5-4d3a-ac22-426a8cad4468",
-        "name": "Receive Client CO Acceptance Webhook",
-        "type": "n8n-nodes-base.webhook",
-        "typeVersion": 2.2,
-        "position": [
-          0,
-          1312
-        ],
-        "parameters": {
-          "httpMethod": "POST",
-          "path": "p08/accept-co",
-          "authentication": "none",
-          "responseMode": "responseNode"
-        },
-        "webhookId": "18d79421-b53b-4dc9-b060-7e136c9ee20d"
-      },
-      {
-        "id": "0336c511-3804-477a-8f78-54fe2f8fd1c3",
-        "name": "Validate CO Acceptance Payload",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          224,
-          1312
-        ],
-        "parameters": {
-          "mode": "manual",
-          "includeOtherFields": false,
-          "assignments": {
-            "assignments": [
-              {
-                "id": "val",
-                "name": "validation",
-                "type": "object",
-                "value": "={{ (() => { const body = $('Receive Client CO Acceptance Webhook').item.json.body || $('Receive Client CO Acceptance Webhook').item.json || {}; const errors = []; const coCode = String(body.co_code || '').trim(); const token = String(body.acceptance_token || '').trim(); const signerEmail = String(body.signer_email || '').trim().toLowerCase(); const signerName = String(body.signer_name || signerEmail).trim(); if (!coCode) errors.push({ field: 'co_code', issue: 'required non-empty string' }); if (!token) errors.push({ field: 'acceptance_token', issue: 'required non-empty string' }); if (!signerEmail || !signerEmail.includes('@')) errors.push({ field: 'signer_email', issue: 'valid signer email required' }); return { valid: errors.length === 0, co_code: coCode, acceptance_token: token, signer_email: signerEmail, signer_name: signerName, details: errors, requiredSchema: { co_code: 'string', acceptance_token: 'string', signer_email: 'email matching designated approver', signer_name: 'string (optional)' } }; })() }}"
-              }
-            ]
-          }
-        }
-      },
-      {
-        "id": "1949c413-2d57-4a03-9498-e665bf31f407",
-        "name": "Is CO Acceptance Payload Valid",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          448,
-          1312
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
+            {
+              "id": "cc",
+              "name": "co_code",
+              "value": "={{ $('Name Change Order PDF Binary').item.json.co_code }}",
+              "type": "string"
             },
-            "conditions": [
-              {
-                "leftValue": "={{ $('Validate CO Acceptance Payload').item.json.validation.valid }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "b9d0ff66-73bf-4264-8014-73789fbc0a55",
-        "name": "Lookup Change Order for Acceptance",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          672,
-          1216
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "SELECT co.id AS co_id, co.co_code, co.milestone_id, co.milestone_code, co.approver_email, co.pm_email, co.acceptance_token, co.status AS co_status, to_char(co.overage_fee, 'FM999999990.00') AS overage_fee_str, m.status AS milestone_status, m.max_rounds, m.revision_count FROM proj08_agency.change_orders co JOIN proj08_agency.deliverable_milestones m ON m.id = co.milestone_id WHERE co.co_code = $1::text LIMIT 1",
-          "options": {
-            "queryReplacement": "={{ [$('Validate CO Acceptance Payload').item.json.validation.co_code] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "alwaysOutputData": true,
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "56621021-80f7-4289-8319-41127bd338d8",
-        "name": "Is Change Order Found",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          896,
-          1152
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
+            {
+              "id": "mc",
+              "name": "milestone_code",
+              "value": "={{ $('Name Change Order PDF Binary').item.json.milestone_code }}",
+              "type": "string"
             },
-            "conditions": [
-              {
-                "leftValue": "={{ Boolean($('Lookup Change Order for Acceptance').item.json.co_id) }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "8d50dcfb-0f03-4172-9ce9-e7188025feee",
-        "name": "Is Token and Signer Authorized",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          1120,
-          1056
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
+            {
+              "id": "ms",
+              "name": "milestone_status",
+              "value": "HOLD_AWAITING_CO",
+              "type": "string"
             },
-            "conditions": [
-              {
-                "leftValue": "={{ $('Validate CO Acceptance Payload').item.json.validation.acceptance_token === $('Lookup Change Order for Acceptance').item.json.acceptance_token && $('Validate CO Acceptance Payload').item.json.validation.signer_email === String($('Lookup Change Order for Acceptance').item.json.approver_email || '').trim().toLowerCase() }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
+            {
+              "id": "of",
+              "name": "overage_fee",
+              "value": "={{ $('Name Change Order PDF Binary').item.json.overage_fee_str }}",
+              "type": "string"
+            },
+            {
+              "id": "hr",
+              "name": "hourly_rate",
+              "value": "={{ $('Name Change Order PDF Binary').item.json.hourly_rate_str }}",
+              "type": "string"
+            },
+            {
+              "id": "bf",
+              "name": "base_overage_fee",
+              "value": "={{ $('Name Change Order PDF Binary').item.json.base_overage_fee_str }}",
+              "type": "string"
+            },
+            {
+              "id": "tok",
+              "name": "acceptance_token",
+              "value": "={{ $('Name Change Order PDF Binary').item.json.acceptance_token }}",
+              "type": "string"
+            },
+            {
+              "id": "key",
+              "name": "pdf_minio_key",
+              "value": "={{ $('Name Change Order PDF Binary').item.json.pdf_minio_key }}",
+              "type": "string"
+            },
+            {
+              "id": "sz",
+              "name": "pdf_size_bytes",
+              "value": "={{ $('Name Change Order PDF Binary').item.json.pdf_size_bytes }}",
+              "type": "number"
+            },
+            {
+              "id": "em",
+              "name": "client_email_sent",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "ex",
+              "name": "co_execution_id",
+              "value": "={{ String($execution.id) }}",
+              "type": "string"
+            }
+          ]
         }
+      }
+    },
+    {
+      "id": "6f0eaa73-6cbe-4042-900f-569e39be92b3",
+      "name": "Receive PM CO Sign-Off Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        592
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "p08/pm-co-signoff",
+        "authentication": "none",
+        "responseMode": "responseNode"
       },
-      {
-        "id": "34099a6f-9a10-45b4-8801-443ab198cc02",
-        "name": "Record CO Acceptance and Clear Hold",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          1344,
-          960
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "WITH upd_co AS (UPDATE proj08_agency.change_orders SET status = 'ACCEPTED', accepted_by_email = $2::text, accepted_by_name = $3::text, accepted_at = NOW(), updated_at = NOW() WHERE id = $1::bigint RETURNING *), upd_ms AS (UPDATE proj08_agency.deliverable_milestones m SET status = 'IN_PROGRESS_CO_APPROVED', max_rounds = CASE WHEN m.status = 'HOLD_AWAITING_CO' THEN m.max_rounds + 1 ELSE m.max_rounds END, updated_at = NOW() FROM upd_co u WHERE m.id = u.milestone_id RETURNING m.id, m.milestone_code, m.status, m.max_rounds, m.revision_count), upd_sla AS (UPDATE proj08_agency.sla_timers s SET sla_status = 'RUNNING', escalation_stage = 'ACTIVE', updated_at = NOW() FROM upd_co u WHERE s.milestone_id = u.milestone_id RETURNING s.id) SELECT u.id AS co_id, u.co_code, u.status AS co_status, u.accepted_by_email, u.accepted_by_name, u.accepted_at, u.approver_email, u.pm_email, to_char(u.overage_fee, 'FM999999990.00') AS overage_fee_str, m.milestone_code, m.status AS milestone_status, m.max_rounds AS new_max_rounds, m.revision_count FROM upd_co u JOIN upd_ms m ON m.id = u.milestone_id",
-          "options": {
-            "queryReplacement": "={{ [$('Lookup Change Order for Acceptance').item.json.co_id, $('Validate CO Acceptance Payload').item.json.validation.signer_email, $('Validate CO Acceptance Payload').item.json.validation.signer_name] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "bdb87303-3e3f-442d-a858-e3406393422d",
-        "name": "Email CO Acceptance Confirmation",
-        "type": "n8n-nodes-base.emailSend",
-        "typeVersion": 2.1,
-        "position": [
-          1616,
-          1024
-        ],
-        "parameters": {
-          "operation": "send",
-          "fromEmail": "agency-ops@agency.local",
-          "toEmail": "={{ $('Record CO Acceptance and Clear Hold').item.json.approver_email }}",
-          "subject": "={{ 'Change Order Accepted: ' + $('Record CO Acceptance and Clear Hold').item.json.co_code + ' — Production Resumed' }}",
-          "emailFormat": "html",
-          "html": "={{ '<p>Thank you, <strong>' + $('Record CO Acceptance and Clear Hold').item.json.accepted_by_name + '</strong>.</p><p>Your e-acceptance for Change Order <code>' + $('Record CO Acceptance and Clear Hold').item.json.co_code + '</code> (<strong>$' + $('Record CO Acceptance and Clear Hold').item.json.overage_fee_str + ' USD</strong>) has been logged at <code>' + $('Record CO Acceptance and Clear Hold').item.json.accepted_at + '</code>.</p><p>Milestone <strong>' + $('Record CO Acceptance and Clear Hold').item.json.milestone_code + '</strong> has cleared hold and transitioned to <strong>IN_PROGRESS_CO_APPROVED</strong> (updated revision cap: ' + $('Record CO Acceptance and Clear Hold').item.json.new_max_rounds + ').</p>' }}",
-          "options": {
-            "appendAttribution": false
-          }
-        },
-        "credentials": {
-          "smtp": {
-            "id": "cred_shared_smtp_01",
-            "name": "Shared Mailpit SMTP"
-          }
-        },
-        "onError": "continueRegularOutput",
-        "webhookId": "81db0075-68e7-4a42-8050-4ee7ebc0c438"
-      },
-      {
-        "id": "cfb4f5de-b403-4563-aa04-f359f966f577",
-        "name": "Notify Sink CO Accepted",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          1840,
-          1024
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'change_order_accepted', project: 'proj08_agency', co_id: $('Record CO Acceptance and Clear Hold').item.json.co_id, co_code: $('Record CO Acceptance and Clear Hold').item.json.co_code, milestone_code: $('Record CO Acceptance and Clear Hold').item.json.milestone_code, co_status: 'ACCEPTED', milestone_status: 'IN_PROGRESS_CO_APPROVED', new_max_rounds: $('Record CO Acceptance and Clear Hold').item.json.new_max_rounds, overage_fee: $('Record CO Acceptance and Clear Hold').item.json.overage_fee_str, accepted_by_email: $('Record CO Acceptance and Clear Hold').item.json.accepted_by_email, execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
-          "options": {
-            "timeout": 6000
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "51bb5025-d3fd-4d76-81b7-2ff87db7870e",
-        "name": "Respond CO Accepted",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          2064,
-          1024
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: true, co_id: $('Record CO Acceptance and Clear Hold').item.json.co_id, co_code: $('Record CO Acceptance and Clear Hold').item.json.co_code, co_status: $('Record CO Acceptance and Clear Hold').item.json.co_status, milestone_code: $('Record CO Acceptance and Clear Hold').item.json.milestone_code, milestone_status: $('Record CO Acceptance and Clear Hold').item.json.milestone_status, new_max_rounds: $('Record CO Acceptance and Clear Hold').item.json.new_max_rounds, revision_count: $('Record CO Acceptance and Clear Hold').item.json.revision_count, overage_fee: $('Record CO Acceptance and Clear Hold').item.json.overage_fee_str, accepted_by_email: $('Record CO Acceptance and Clear Hold').item.json.accepted_by_email, accepted_at: $('Record CO Acceptance and Clear Hold').item.json.accepted_at, execution_id: String($execution.id) }) }}",
-          "options": {
-            "responseCode": 200
-          }
+      "webhookId": "b5f5cb95-2263-45a9-8402-82b278f01fa7"
+    },
+    {
+      "id": "3fa39f12-edf0-4522-bad6-181954821c0c",
+      "name": "Validate PM CO Sign-Off Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        592
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "val",
+              "name": "validation",
+              "type": "object",
+              "value": "={{ (() => { const body = $('Receive PM CO Sign-Off Webhook').item.json.body || $('Receive PM CO Sign-Off Webhook').item.json || {}; const errors = []; const coCode = String(body.co_code || '').trim(); const decision = String(body.decision || '').trim().toLowerCase(); const pmActor = String(body.pm_actor || 'pm.lead@agency.local').trim(); const notes = String(body.notes || '').trim(); if (!coCode) errors.push({ field: 'co_code', issue: 'required non-empty string' }); if (!['approve_co', 'cancel_co'].includes(decision)) errors.push({ field: 'decision', issue: 'must be approve_co or cancel_co' }); return { valid: errors.length === 0, co_code: coCode, decision, pm_actor: pmActor, notes, details: errors, requiredSchema: { co_code: 'string', decision: 'approve_co | cancel_co', pm_actor: 'string (optional)', notes: 'string (optional)' } }; })() }}"
+            }
+          ]
         }
-      },
-      {
-        "id": "2a8e87a7-1ec4-4063-acd2-b066476283ba",
-        "name": "Respond CO Acceptance Forbidden",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1344,
-          1152
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'forbidden_signer_or_token', message: 'Change Order acceptance rejected: invalid token or signer is not the designated approver', co_code: $('Lookup Change Order for Acceptance').item.json.co_code, designated_approver: $('Lookup Change Order for Acceptance').item.json.approver_email, execution_id: String($execution.id) }) }}",
+      }
+    },
+    {
+      "id": "eb8ddeda-7bf8-4f01-8e46-6fbbf38946df",
+      "name": "Is PM Sign-Off Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        592
+      ],
+      "parameters": {
+        "conditions": {
           "options": {
-            "responseCode": 403
-          }
-        }
-      },
-      {
-        "id": "b313ff2b-2cf0-462f-ab79-cc00e0e3785b",
-        "name": "Respond Change Order Not Found",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1120,
-          1248
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'not_found', message: 'Change Order not found in proj08_agency.change_orders', co_code: $('Validate CO Acceptance Payload').item.json.validation.co_code }) }}",
-          "options": {
-            "responseCode": 404
-          }
-        }
-      },
-      {
-        "id": "156e02e2-c887-461d-a455-cdc1f213ed0f",
-        "name": "Respond CO Acceptance Validation Error",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          672,
-          1408
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Invalid Change Order acceptance payload', details: $('Validate CO Acceptance Payload').item.json.validation.details, request_schema: $('Validate CO Acceptance Payload').item.json.validation.requiredSchema }) }}",
-          "options": {
-            "responseCode": 400
-          }
-        }
-      },
-      {
-        "id": "b2cca2f5-17b3-49b6-9372-a03ccaf6cd2c",
-        "name": "Respond CO Acceptance DB Error",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1728,
-          1344
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'database_error', message: String($json.error || 'Failed to process Change Order acceptance'), execution_id: String($execution.id) }) }}",
-          "options": {
-            "responseCode": 500
-          }
-        }
-      },
-      {
-        "id": "1179c990-6b5b-4242-85df-371898e92394",
-        "name": "Client Change Order E-Acceptance Form",
-        "type": "n8n-nodes-base.formTrigger",
-        "typeVersion": 2.6,
-        "position": [
-          0,
-          1632
-        ],
-        "parameters": {
-          "authentication": "none",
-          "formTitle": "Agency Change Order E-Acceptance",
-          "formDescription": "Authorize overage revision scope and release production hold using your Change Order token.",
-          "responseMode": "onReceived",
-          "formFields": {
-            "values": [
-              {
-                "fieldLabel": "Change Order Code",
-                "fieldName": "co_code",
-                "fieldType": "text",
-                "placeholder": "CO-MS-HOMEPAGE-V1-R3-...",
-                "requiredField": true
-              },
-              {
-                "fieldLabel": "Acceptance Token",
-                "fieldName": "acceptance_token",
-                "fieldType": "text",
-                "placeholder": "Token from Change Order email",
-                "requiredField": true
-              },
-              {
-                "fieldLabel": "Designated Approver Email",
-                "fieldName": "signer_email",
-                "fieldType": "email",
-                "placeholder": "elena.approver@client.local",
-                "requiredField": true
-              },
-              {
-                "fieldLabel": "Signer Full Name",
-                "fieldName": "signer_name",
-                "fieldType": "text",
-                "placeholder": "Elena Vance",
-                "requiredField": true
-              }
-            ]
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
           },
-          "options": {
-            "path": "p08/accept-co-form",
-            "appendAttribution": false,
-            "buttonLabel": "Accept Change Order & Resume Production"
-          }
-        },
-        "webhookId": "74af8921-bc8c-4576-8f76-ab5f189ede2e"
-      },
-      {
-        "id": "363faeb4-44d7-4d55-bd66-d24ef4578953",
-        "name": "Forward CO Acceptance Form to Webhook",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          224,
-          1632
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "http://127.0.0.1:5678/webhook/p08/accept-co",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ co_code: $json.co_code, acceptance_token: $json.acceptance_token, signer_email: $json.signer_email, signer_name: $json.signer_name }) }}",
-          "options": {
-            "timeout": 10000,
-            "response": {
-              "response": {
-                "fullResponse": true,
-                "neverError": true,
-                "responseFormat": "json"
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate PM CO Sign-Off Payload').item.json.validation.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
               }
             }
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "31b0e7f2-a08d-4ef4-a69a-9d275e5dacca",
-        "name": "Capture Unhandled Agency Workflow Error",
-        "type": "n8n-nodes-base.errorTrigger",
-        "typeVersion": 1,
-        "position": [
-          0,
-          1856
-        ],
-        "parameters": {}
-      },
-      {
-        "id": "c58f72d4-97d3-4e0f-9543-b54ba5627a8a",
-        "name": "Insert Agency Workflow Error Log",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          272,
-          1984
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "INSERT INTO proj08_agency.workflow_errors (error_code, failed_workflow_id, failed_workflow_name, failed_execution_id, failed_node, error_message, metadata) VALUES ($1::text, $2::text, $3::text, $4::text, $5::text, $6::text, $7::jsonb) ON CONFLICT (error_code) DO NOTHING RETURNING id, error_code, failed_workflow_name, failed_node, created_at",
-          "options": {
-            "queryReplacement": "={{ ['ERR-P08-' + String($('Capture Unhandled Agency Workflow Error').item.json.execution?.id || $execution.id) + '-' + String($execution.id), String($('Capture Unhandled Agency Workflow Error').item.json.workflow?.id || ''), String($('Capture Unhandled Agency Workflow Error').item.json.workflow?.name || ''), String($('Capture Unhandled Agency Workflow Error').item.json.execution?.id || ''), String($('Capture Unhandled Agency Workflow Error').item.json.execution?.lastNodeExecuted || 'unknown'), String($('Capture Unhandled Agency Workflow Error').item.json.execution?.error?.message || 'Unhandled Project 08 execution failure'), JSON.stringify({ execution_url: $('Capture Unhandled Agency Workflow Error').item.json.execution?.url || null, error_trigger_execution_id: String($execution.id) })] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "42e400e0-bb5d-485c-82c3-94149a44af53",
-        "name": "Notify Sink Agency Error",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          496,
-          1984
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'agency_workflow_error', project: 'proj08_agency', error_code: $('Insert Agency Workflow Error Log').item.json.error_code || '', failed_workflow: $('Capture Unhandled Agency Workflow Error').item.json.workflow?.name || '', failed_execution_id: String($('Capture Unhandled Agency Workflow Error').item.json.execution?.id || ''), failed_node: $('Capture Unhandled Agency Workflow Error').item.json.execution?.lastNodeExecuted || 'unknown', error_message: $('Capture Unhandled Agency Workflow Error').item.json.execution?.error?.message || '', error_trigger_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
-          "options": {
-            "timeout": 6000
-          }
-        },
-        "onError": "continueRegularOutput"
-      }
-    ],
-    "connections": {
-      "When Called for Change Order": {
-        "main": [
-          [
-            {
-              "node": "Compute Overage Fee and Place Hold",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Compute Overage Fee and Place Hold": {
-        "main": [
-          [
-            {
-              "node": "Build Change Order HTML",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Build Change Order HTML": {
-        "main": [
-          [
-            {
-              "node": "Render Change Order PDF via Gotenberg",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Render Change Order PDF via Gotenberg": {
-        "main": [
-          [
-            {
-              "node": "Name Change Order PDF Binary",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Name Change Order PDF Binary": {
-        "main": [
-          [
-            {
-              "node": "Archive Change Order PDF to MinIO",
-              "type": "main",
-              "index": 0
-            },
-            {
-              "node": "Merge Change Order PDF Binary",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Archive Change Order PDF to MinIO": {
-        "main": [
-          [
-            {
-              "node": "Merge Change Order PDF Binary",
-              "type": "main",
-              "index": 1
-            }
-          ]
-        ]
-      },
-      "Merge Change Order PDF Binary": {
-        "main": [
-          [
-            {
-              "node": "Email Change Order PDF to Client",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Email Change Order PDF to Client": {
-        "main": [
-          [
-            {
-              "node": "Record Change Order PDF Key",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Record Change Order PDF Key": {
-        "main": [
-          [
-            {
-              "node": "Notify Sink Change Order Issued",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Notify Sink Change Order Issued": {
-        "main": [
-          [
-            {
-              "node": "Return Change Order Result",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Receive PM CO Sign-Off Webhook": {
-        "main": [
-          [
-            {
-              "node": "Validate PM CO Sign-Off Payload",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Validate PM CO Sign-Off Payload": {
-        "main": [
-          [
-            {
-              "node": "Is PM Sign-Off Valid",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is PM Sign-Off Valid": {
-        "main": [
-          [
-            {
-              "node": "Apply PM CO Sign-Off in Postgres",
-              "type": "main",
-              "index": 0
-            }
           ],
-          [
-            {
-              "node": "Respond PM Sign-Off Validation Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Apply PM CO Sign-Off in Postgres": {
-        "main": [
-          [
-            {
-              "node": "Is PM Change Order Found",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond PM Sign-Off DB Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is PM Change Order Found": {
-        "main": [
-          [
-            {
-              "node": "Notify Sink PM CO Sign-Off",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond PM CO Not Found",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Notify Sink PM CO Sign-Off": {
-        "main": [
-          [
-            {
-              "node": "Respond PM CO Sign-Off Recorded",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Receive Client CO Acceptance Webhook": {
-        "main": [
-          [
-            {
-              "node": "Validate CO Acceptance Payload",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Validate CO Acceptance Payload": {
-        "main": [
-          [
-            {
-              "node": "Is CO Acceptance Payload Valid",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is CO Acceptance Payload Valid": {
-        "main": [
-          [
-            {
-              "node": "Lookup Change Order for Acceptance",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond CO Acceptance Validation Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Lookup Change Order for Acceptance": {
-        "main": [
-          [
-            {
-              "node": "Is Change Order Found",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond CO Acceptance DB Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is Change Order Found": {
-        "main": [
-          [
-            {
-              "node": "Is Token and Signer Authorized",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond Change Order Not Found",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is Token and Signer Authorized": {
-        "main": [
-          [
-            {
-              "node": "Record CO Acceptance and Clear Hold",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond CO Acceptance Forbidden",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Record CO Acceptance and Clear Hold": {
-        "main": [
-          [
-            {
-              "node": "Email CO Acceptance Confirmation",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond CO Acceptance DB Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Email CO Acceptance Confirmation": {
-        "main": [
-          [
-            {
-              "node": "Notify Sink CO Accepted",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Notify Sink CO Accepted": {
-        "main": [
-          [
-            {
-              "node": "Respond CO Accepted",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Client Change Order E-Acceptance Form": {
-        "main": [
-          [
-            {
-              "node": "Forward CO Acceptance Form to Webhook",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Capture Unhandled Agency Workflow Error": {
-        "main": [
-          [
-            {
-              "node": "Insert Agency Workflow Error Log",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Insert Agency Workflow Error Log": {
-        "main": [
-          [
-            {
-              "node": "Notify Sink Agency Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      }
-    },
-    "settings": {
-      "executionOrder": "v1",
-      "availableInMCP": true
-    },
-    "staticData": null,
-    "meta": {
-      "aiBuilderAssisted": true,
-      "builderVariant": "mcp"
-    },
-    "nodeGroups": [
-      {
-        "id": "273d05bd-cec8-4e9d-afa7-5264ed0003f6",
-        "name": "Build and Render Change Order PDF",
-        "nodeIds": [
-          "58ee8b21-fd10-4bb8-a347-615e71d203c1",
-          "c51c03b2-3bb4-4bd3-b3c9-e2cfb512e6d5",
-          "9d8b8e59-bb44-4ceb-b192-ca7692a350f6"
-        ],
-        "description": "Calculates NUMERIC(12,2) overage fee, places HOLD_AWAITING_CO, and renders Change Order PDF via Gotenberg."
-      },
-      {
-        "id": "e943acae-1d4b-4454-be74-398ab53216ad",
-        "name": "Dispatch Change Order PDF",
-        "nodeIds": [
-          "23b4fe87-ab87-480d-b066-b1c9041704b1",
-          "d283d109-99d6-48f3-a8a2-e0ff5b5dc6db",
-          "f9255071-8945-40e8-86e9-28d6b7cd2adb",
-          "00e39682-119d-4671-b7b5-62529be4a761"
-        ],
-        "description": "Emails Change Order PDF with acceptance token via Mailpit SMTP, updates Postgres key, and alerts ops sink."
-      },
-      {
-        "id": "0625a243-3354-4095-9dba-f5be23f076f7",
-        "name": "Notify and Confirm PM Sign-Off",
-        "nodeIds": [
-          "9e082c82-9ece-4cb5-91a4-089b53fc3e66",
-          "b4eb590f-e5aa-4d6f-8422-d67ca586a756"
-        ],
-        "description": "Posts PM countersignature status to agency ops sink and responds HTTP 200."
-      },
-      {
-        "id": "cfa03203-07de-441a-810f-1672cb40d438",
-        "name": "Confirm Client CO Acceptance",
-        "nodeIds": [
-          "bdb87303-3e3f-442d-a858-e3406393422d",
-          "cfb4f5de-b403-4563-aa04-f359f966f577",
-          "51bb5025-d3fd-4d76-81b7-2ff87db7870e"
-        ],
-        "description": "Sends acceptance receipt email, notifies team sink, and returns updated IN_PROGRESS_CO_APPROVED state."
-      },
-      {
-        "id": "b0b594c5-6a79-495f-8cc5-88eb9b65f07a",
-        "name": "Log Unhandled Agency Errors",
-        "nodeIds": [
-          "c58f72d4-97d3-4e0f-9543-b54ba5627a8a",
-          "42e400e0-bb5d-485c-82c3-94149a44af53"
-        ],
-        "description": "Persists unhandled Project 08 failures into proj08_agency.workflow_errors and posts to ops sink."
-      }
-    ],
-    "pinData": null,
-    "versionId": "6b6cf0a9-c3b9-4e0f-bcee-2dabe0baa963",
-    "activeVersionId": "6b6cf0a9-c3b9-4e0f-bcee-2dabe0baa963",
-    "versionCounter": 1,
-    "triggerCount": 3,
-    "sourceWorkflowId": null,
-    "tags": [
-      {
-        "updatedAt": "2026-11-26T04:00:15.445Z",
-        "createdAt": "2026-11-26T04:00:15.445Z",
-        "id": "xPDPA8oc8k6z2tyT",
-        "name": "subworkflow"
-      },
-      {
-        "updatedAt": "2026-11-26T04:00:15.455Z",
-        "createdAt": "2026-11-26T04:00:15.455Z",
-        "id": "ngGNfpKnGbC2stWo",
-        "name": "error-handler"
-      },
-      {
-        "updatedAt": "2026-11-26T16:17:04.813Z",
-        "createdAt": "2026-11-26T16:17:04.813Z",
-        "id": "qk8UzX7jBlrTx5tq",
-        "name": "proj08"
-      },
-      {
-        "updatedAt": "2026-11-26T16:17:04.828Z",
-        "createdAt": "2026-11-26T16:17:04.828Z",
-        "id": "3oljuDW0ElVxb65M",
-        "name": "agency-sla"
-      }
-    ],
-    "shared": [
-      {
-        "updatedAt": "2026-11-26T16:11:12.897Z",
-        "createdAt": "2026-11-26T16:11:12.897Z",
-        "role": "workflow:owner",
-        "workflowId": "uwiFeLx2h9zAyJ6m",
-        "projectId": "xijPJHRZH6z7wTq3",
-        "project": {
-          "updatedAt": "2026-11-26T02:47:41.107Z",
-          "createdAt": "2026-11-26T02:19:55.645Z",
-          "id": "xijPJHRZH6z7wTq3",
-          "name": "ameer hamza <ameerhamza.ec+10@gmail.com>",
-          "type": "personal",
-          "icon": null,
-          "description": null,
-          "customTelemetryTags": [],
-          "creatorId": "8820c1ff-f529-4ec8-8c96-81b320d0ac54"
+          "combinator": "and"
         }
       }
-    ],
-    "versionMetadata": {
-      "name": "Initial version",
-      "description": "Created with 40 nodes: When Called for Change Order, Compute Overage Fee and Place Hold, Build Change Order HTML, Render Change Order PDF via Gotenberg, Name Change Order PDF Binary and 35 more"
+    },
+    {
+      "id": "467ff5fc-38a2-41ad-8bde-2ce7fede3563",
+      "name": "Apply PM CO Sign-Off in Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        672,
+        496
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH upd_co AS (UPDATE proj08_agency.change_orders SET pm_signed_off = ($2::text = 'approve_co'), pm_signed_by = $3::text, pm_signed_at = NOW(), pm_notes = $4::text, status = CASE WHEN $2::text = 'cancel_co' THEN 'CANCELLED_BY_PM' ELSE status END, updated_at = NOW() WHERE co_code = $1::text RETURNING *), upd_ms AS (UPDATE proj08_agency.deliverable_milestones m SET status = CASE WHEN $2::text = 'cancel_co' THEN 'AWAITING_CLIENT_FEEDBACK' ELSE m.status END, updated_at = NOW() FROM upd_co u WHERE m.id = u.milestone_id RETURNING m.id, m.status) SELECT u.id AS co_id, u.co_code, u.milestone_code, u.status AS co_status, u.pm_signed_off, u.pm_signed_by, u.pm_signed_at, to_char(u.overage_fee, 'FM999999990.00') AS overage_fee_str, m.status AS milestone_status FROM upd_co u JOIN upd_ms m ON m.id = u.milestone_id",
+        "options": {
+          "queryReplacement": "={{ [$('Validate PM CO Sign-Off Payload').item.json.validation.co_code, $('Validate PM CO Sign-Off Payload').item.json.validation.decision, $('Validate PM CO Sign-Off Payload').item.json.validation.pm_actor, $('Validate PM CO Sign-Off Payload').item.json.validation.notes] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "9873c7fc-3d91-4b94-ab1b-75a19a74907b",
+      "name": "Is PM Change Order Found",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($('Apply PM CO Sign-Off in Postgres').item.json.co_id) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "9e082c82-9ece-4cb5-91a4-089b53fc3e66",
+      "name": "Notify Sink PM CO Sign-Off",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1168,
+        416
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'change_order_pm_signoff', project: 'proj08_agency', co_code: $('Apply PM CO Sign-Off in Postgres').item.json.co_code, milestone_code: $('Apply PM CO Sign-Off in Postgres').item.json.milestone_code, decision: $('Validate PM CO Sign-Off Payload').item.json.validation.decision, pm_signed_off: $('Apply PM CO Sign-Off in Postgres').item.json.pm_signed_off, pm_signed_by: $('Apply PM CO Sign-Off in Postgres').item.json.pm_signed_by, co_status: $('Apply PM CO Sign-Off in Postgres').item.json.co_status, milestone_status: $('Apply PM CO Sign-Off in Postgres').item.json.milestone_status, execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+        "options": {
+          "timeout": 6000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b4eb590f-e5aa-4d6f-8422-d67ca586a756",
+      "name": "Respond PM CO Sign-Off Recorded",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1392,
+        416
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, co_id: $('Apply PM CO Sign-Off in Postgres').item.json.co_id, co_code: $('Apply PM CO Sign-Off in Postgres').item.json.co_code, milestone_code: $('Apply PM CO Sign-Off in Postgres').item.json.milestone_code, pm_signed_off: $('Apply PM CO Sign-Off in Postgres').item.json.pm_signed_off, pm_signed_by: $('Apply PM CO Sign-Off in Postgres').item.json.pm_signed_by, co_status: $('Apply PM CO Sign-Off in Postgres').item.json.co_status, milestone_status: $('Apply PM CO Sign-Off in Postgres').item.json.milestone_status, overage_fee: $('Apply PM CO Sign-Off in Postgres').item.json.overage_fee_str, execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "0ab4c5dc-2158-4723-96fe-6d5ad0d4942c",
+      "name": "Respond PM CO Not Found",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1280,
+        496
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'not_found', message: 'Change Order not found', co_code: $('Validate PM CO Sign-Off Payload').item.json.validation.co_code }) }}",
+        "options": {
+          "responseCode": 404
+        }
+      }
+    },
+    {
+      "id": "e2b58298-2aad-4bb3-b796-9b2ec362d7bc",
+      "name": "Respond PM Sign-Off Validation Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        688
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Invalid PM CO sign-off payload', details: $('Validate PM CO Sign-Off Payload').item.json.validation.details, request_schema: $('Validate PM CO Sign-Off Payload').item.json.validation.requiredSchema }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "00bf979d-f0f7-4c81-b523-22a9729e7a87",
+      "name": "Respond PM Sign-Off DB Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        592
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'database_error', message: String($json.error || 'Failed to record PM CO sign-off'), execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 500
+        }
+      }
+    },
+    {
+      "id": "a87ea589-0dd5-4d3a-ac22-426a8cad4468",
+      "name": "Receive Client CO Acceptance Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        1312
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "p08/accept-co",
+        "authentication": "none",
+        "responseMode": "responseNode"
+      },
+      "webhookId": "18d79421-b53b-4dc9-b060-7e136c9ee20d"
+    },
+    {
+      "id": "0336c511-3804-477a-8f78-54fe2f8fd1c3",
+      "name": "Validate CO Acceptance Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        1312
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "val",
+              "name": "validation",
+              "type": "object",
+              "value": "={{ (() => { const body = $('Receive Client CO Acceptance Webhook').item.json.body || $('Receive Client CO Acceptance Webhook').item.json || {}; const errors = []; const coCode = String(body.co_code || '').trim(); const token = String(body.acceptance_token || '').trim(); const signerEmail = String(body.signer_email || '').trim().toLowerCase(); const signerName = String(body.signer_name || signerEmail).trim(); if (!coCode) errors.push({ field: 'co_code', issue: 'required non-empty string' }); if (!token) errors.push({ field: 'acceptance_token', issue: 'required non-empty string' }); if (!signerEmail || !signerEmail.includes('@')) errors.push({ field: 'signer_email', issue: 'valid signer email required' }); return { valid: errors.length === 0, co_code: coCode, acceptance_token: token, signer_email: signerEmail, signer_name: signerName, details: errors, requiredSchema: { co_code: 'string', acceptance_token: 'string', signer_email: 'email matching designated approver', signer_name: 'string (optional)' } }; })() }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1949c413-2d57-4a03-9498-e665bf31f407",
+      "name": "Is CO Acceptance Payload Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        1312
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate CO Acceptance Payload').item.json.validation.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "b9d0ff66-73bf-4264-8014-73789fbc0a55",
+      "name": "Lookup Change Order for Acceptance",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        672,
+        1216
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT co.id AS co_id, co.co_code, co.milestone_id, co.milestone_code, co.approver_email, co.pm_email, co.acceptance_token, co.status AS co_status, to_char(co.overage_fee, 'FM999999990.00') AS overage_fee_str, m.status AS milestone_status, m.max_rounds, m.revision_count FROM proj08_agency.change_orders co JOIN proj08_agency.deliverable_milestones m ON m.id = co.milestone_id WHERE co.co_code = $1::text LIMIT 1",
+        "options": {
+          "queryReplacement": "={{ [$('Validate CO Acceptance Payload').item.json.validation.co_code] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "56621021-80f7-4289-8319-41127bd338d8",
+      "name": "Is Change Order Found",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        1152
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($('Lookup Change Order for Acceptance').item.json.co_id) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "8d50dcfb-0f03-4172-9ce9-e7188025feee",
+      "name": "Is Token and Signer Authorized",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        1056
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate CO Acceptance Payload').item.json.validation.acceptance_token === $('Lookup Change Order for Acceptance').item.json.acceptance_token && $('Validate CO Acceptance Payload').item.json.validation.signer_email === String($('Lookup Change Order for Acceptance').item.json.approver_email || '').trim().toLowerCase() }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "34099a6f-9a10-45b4-8801-443ab198cc02",
+      "name": "Record CO Acceptance and Clear Hold",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1344,
+        960
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH upd_co AS (UPDATE proj08_agency.change_orders SET status = 'ACCEPTED', accepted_by_email = $2::text, accepted_by_name = $3::text, accepted_at = NOW(), updated_at = NOW() WHERE id = $1::bigint RETURNING *), upd_ms AS (UPDATE proj08_agency.deliverable_milestones m SET status = 'IN_PROGRESS_CO_APPROVED', max_rounds = CASE WHEN m.status = 'HOLD_AWAITING_CO' THEN m.max_rounds + 1 ELSE m.max_rounds END, updated_at = NOW() FROM upd_co u WHERE m.id = u.milestone_id RETURNING m.id, m.milestone_code, m.status, m.max_rounds, m.revision_count), upd_sla AS (UPDATE proj08_agency.sla_timers s SET sla_status = 'RUNNING', escalation_stage = 'ACTIVE', updated_at = NOW() FROM upd_co u WHERE s.milestone_id = u.milestone_id RETURNING s.id) SELECT u.id AS co_id, u.co_code, u.status AS co_status, u.accepted_by_email, u.accepted_by_name, u.accepted_at, u.approver_email, u.pm_email, to_char(u.overage_fee, 'FM999999990.00') AS overage_fee_str, m.milestone_code, m.status AS milestone_status, m.max_rounds AS new_max_rounds, m.revision_count FROM upd_co u JOIN upd_ms m ON m.id = u.milestone_id",
+        "options": {
+          "queryReplacement": "={{ [$('Lookup Change Order for Acceptance').item.json.co_id, $('Validate CO Acceptance Payload').item.json.validation.signer_email, $('Validate CO Acceptance Payload').item.json.validation.signer_name] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "bdb87303-3e3f-442d-a858-e3406393422d",
+      "name": "Email CO Acceptance Confirmation",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1616,
+        1024
+      ],
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "agency-ops@agency.local",
+        "toEmail": "={{ $('Record CO Acceptance and Clear Hold').item.json.approver_email }}",
+        "subject": "={{ 'Change Order Accepted: ' + $('Record CO Acceptance and Clear Hold').item.json.co_code + ' — Production Resumed' }}",
+        "emailFormat": "html",
+        "html": "={{ '<p>Thank you, <strong>' + $('Record CO Acceptance and Clear Hold').item.json.accepted_by_name + '</strong>.</p><p>Your e-acceptance for Change Order <code>' + $('Record CO Acceptance and Clear Hold').item.json.co_code + '</code> (<strong>$' + $('Record CO Acceptance and Clear Hold').item.json.overage_fee_str + ' USD</strong>) has been logged at <code>' + $('Record CO Acceptance and Clear Hold').item.json.accepted_at + '</code>.</p><p>Milestone <strong>' + $('Record CO Acceptance and Clear Hold').item.json.milestone_code + '</strong> has cleared hold and transitioned to <strong>IN_PROGRESS_CO_APPROVED</strong> (updated revision cap: ' + $('Record CO Acceptance and Clear Hold').item.json.new_max_rounds + ').</p>' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "name": "SMTP"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "81db0075-68e7-4a42-8050-4ee7ebc0c438"
+    },
+    {
+      "id": "cfb4f5de-b403-4563-aa04-f359f966f577",
+      "name": "Notify Sink CO Accepted",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1840,
+        1024
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'change_order_accepted', project: 'proj08_agency', co_id: $('Record CO Acceptance and Clear Hold').item.json.co_id, co_code: $('Record CO Acceptance and Clear Hold').item.json.co_code, milestone_code: $('Record CO Acceptance and Clear Hold').item.json.milestone_code, co_status: 'ACCEPTED', milestone_status: 'IN_PROGRESS_CO_APPROVED', new_max_rounds: $('Record CO Acceptance and Clear Hold').item.json.new_max_rounds, overage_fee: $('Record CO Acceptance and Clear Hold').item.json.overage_fee_str, accepted_by_email: $('Record CO Acceptance and Clear Hold').item.json.accepted_by_email, execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+        "options": {
+          "timeout": 6000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "51bb5025-d3fd-4d76-81b7-2ff87db7870e",
+      "name": "Respond CO Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2064,
+        1024
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, co_id: $('Record CO Acceptance and Clear Hold').item.json.co_id, co_code: $('Record CO Acceptance and Clear Hold').item.json.co_code, co_status: $('Record CO Acceptance and Clear Hold').item.json.co_status, milestone_code: $('Record CO Acceptance and Clear Hold').item.json.milestone_code, milestone_status: $('Record CO Acceptance and Clear Hold').item.json.milestone_status, new_max_rounds: $('Record CO Acceptance and Clear Hold').item.json.new_max_rounds, revision_count: $('Record CO Acceptance and Clear Hold').item.json.revision_count, overage_fee: $('Record CO Acceptance and Clear Hold').item.json.overage_fee_str, accepted_by_email: $('Record CO Acceptance and Clear Hold').item.json.accepted_by_email, accepted_at: $('Record CO Acceptance and Clear Hold').item.json.accepted_at, execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "2a8e87a7-1ec4-4063-acd2-b066476283ba",
+      "name": "Respond CO Acceptance Forbidden",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1344,
+        1152
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'forbidden_signer_or_token', message: 'Change Order acceptance rejected: invalid token or signer is not the designated approver', co_code: $('Lookup Change Order for Acceptance').item.json.co_code, designated_approver: $('Lookup Change Order for Acceptance').item.json.approver_email, execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 403
+        }
+      }
+    },
+    {
+      "id": "b313ff2b-2cf0-462f-ab79-cc00e0e3785b",
+      "name": "Respond Change Order Not Found",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        1248
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'not_found', message: 'Change Order not found in proj08_agency.change_orders', co_code: $('Validate CO Acceptance Payload').item.json.validation.co_code }) }}",
+        "options": {
+          "responseCode": 404
+        }
+      }
+    },
+    {
+      "id": "156e02e2-c887-461d-a455-cdc1f213ed0f",
+      "name": "Respond CO Acceptance Validation Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        1408
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Invalid Change Order acceptance payload', details: $('Validate CO Acceptance Payload').item.json.validation.details, request_schema: $('Validate CO Acceptance Payload').item.json.validation.requiredSchema }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "b2cca2f5-17b3-49b6-9372-a03ccaf6cd2c",
+      "name": "Respond CO Acceptance DB Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1728,
+        1344
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'database_error', message: String($json.error || 'Failed to process Change Order acceptance'), execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 500
+        }
+      }
+    },
+    {
+      "id": "1179c990-6b5b-4242-85df-371898e92394",
+      "name": "Client Change Order E-Acceptance Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        1632
+      ],
+      "parameters": {
+        "authentication": "none",
+        "formTitle": "Agency Change Order E-Acceptance",
+        "formDescription": "Authorize overage revision scope and release production hold using your Change Order token.",
+        "responseMode": "onReceived",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Change Order Code",
+              "fieldName": "co_code",
+              "fieldType": "text",
+              "placeholder": "CO-MS-HOMEPAGE-V1-R3-...",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Acceptance Token",
+              "fieldName": "acceptance_token",
+              "fieldType": "text",
+              "placeholder": "Token from Change Order email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Designated Approver Email",
+              "fieldName": "signer_email",
+              "fieldType": "email",
+              "placeholder": "elena.approver@client.local",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Signer Full Name",
+              "fieldName": "signer_name",
+              "fieldType": "text",
+              "placeholder": "Elena Vance",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "path": "p08/accept-co-form",
+          "appendAttribution": false,
+          "buttonLabel": "Accept Change Order & Resume Production"
+        }
+      },
+      "webhookId": "74af8921-bc8c-4576-8f76-ab5f189ede2e"
+    },
+    {
+      "id": "363faeb4-44d7-4d55-bd66-d24ef4578953",
+      "name": "Forward CO Acceptance Form to Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        1632
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.N8N_INTERNAL_URL || $env.N8N_BASE_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/accept-co' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ co_code: $json.co_code, acceptance_token: $json.acceptance_token, signer_email: $json.signer_email, signer_name: $json.signer_name }) }}",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "31b0e7f2-a08d-4ef4-a69a-9d275e5dacca",
+      "name": "Capture Unhandled Agency Workflow Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        1856
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "c58f72d4-97d3-4e0f-9543-b54ba5627a8a",
+      "name": "Insert Agency Workflow Error Log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        272,
+        1984
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO proj08_agency.workflow_errors (error_code, failed_workflow_id, failed_workflow_name, failed_execution_id, failed_node, error_message, metadata) VALUES ($1::text, $2::text, $3::text, $4::text, $5::text, $6::text, $7::jsonb) ON CONFLICT (error_code) DO NOTHING RETURNING id, error_code, failed_workflow_name, failed_node, created_at",
+        "options": {
+          "queryReplacement": "={{ ['ERR-P08-' + String($('Capture Unhandled Agency Workflow Error').item.json.execution?.id || $execution.id) + '-' + String($execution.id), String($('Capture Unhandled Agency Workflow Error').item.json.workflow?.id || ''), String($('Capture Unhandled Agency Workflow Error').item.json.workflow?.name || ''), String($('Capture Unhandled Agency Workflow Error').item.json.execution?.id || ''), String($('Capture Unhandled Agency Workflow Error').item.json.execution?.lastNodeExecuted || 'unknown'), String($('Capture Unhandled Agency Workflow Error').item.json.execution?.error?.message || 'Unhandled Project 08 execution failure'), JSON.stringify({ execution_url: $('Capture Unhandled Agency Workflow Error').item.json.execution?.url || null, error_trigger_execution_id: String($execution.id) })] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "42e400e0-bb5d-485c-82c3-94149a44af53",
+      "name": "Notify Sink Agency Error",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        496,
+        1984
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'agency_workflow_error', project: 'proj08_agency', error_code: $('Insert Agency Workflow Error Log').item.json.error_code || '', failed_workflow: $('Capture Unhandled Agency Workflow Error').item.json.workflow?.name || '', failed_execution_id: String($('Capture Unhandled Agency Workflow Error').item.json.execution?.id || ''), failed_node: $('Capture Unhandled Agency Workflow Error').item.json.execution?.lastNodeExecuted || 'unknown', error_message: $('Capture Unhandled Agency Workflow Error').item.json.execution?.error?.message || '', error_trigger_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+        "options": {
+          "timeout": 6000
+        }
+      },
+      "onError": "continueRegularOutput"
     }
+  ],
+  "connections": {
+    "When Called for Change Order": {
+      "main": [
+        [
+          {
+            "node": "Compute Overage Fee and Place Hold",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Overage Fee and Place Hold": {
+      "main": [
+        [
+          {
+            "node": "Build Change Order HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Change Order HTML": {
+      "main": [
+        [
+          {
+            "node": "Render Change Order PDF via Gotenberg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Change Order PDF via Gotenberg": {
+      "main": [
+        [
+          {
+            "node": "Name Change Order PDF Binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Name Change Order PDF Binary": {
+      "main": [
+        [
+          {
+            "node": "Archive Change Order PDF to MinIO",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge Change Order PDF Binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archive Change Order PDF to MinIO": {
+      "main": [
+        [
+          {
+            "node": "Merge Change Order PDF Binary",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Change Order PDF Binary": {
+      "main": [
+        [
+          {
+            "node": "Email Change Order PDF to Client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Change Order PDF to Client": {
+      "main": [
+        [
+          {
+            "node": "Record Change Order PDF Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Change Order PDF Key": {
+      "main": [
+        [
+          {
+            "node": "Notify Sink Change Order Issued",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sink Change Order Issued": {
+      "main": [
+        [
+          {
+            "node": "Return Change Order Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive PM CO Sign-Off Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate PM CO Sign-Off Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate PM CO Sign-Off Payload": {
+      "main": [
+        [
+          {
+            "node": "Is PM Sign-Off Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is PM Sign-Off Valid": {
+      "main": [
+        [
+          {
+            "node": "Apply PM CO Sign-Off in Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond PM Sign-Off Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply PM CO Sign-Off in Postgres": {
+      "main": [
+        [
+          {
+            "node": "Is PM Change Order Found",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond PM Sign-Off DB Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is PM Change Order Found": {
+      "main": [
+        [
+          {
+            "node": "Notify Sink PM CO Sign-Off",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond PM CO Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sink PM CO Sign-Off": {
+      "main": [
+        [
+          {
+            "node": "Respond PM CO Sign-Off Recorded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive Client CO Acceptance Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate CO Acceptance Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate CO Acceptance Payload": {
+      "main": [
+        [
+          {
+            "node": "Is CO Acceptance Payload Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is CO Acceptance Payload Valid": {
+      "main": [
+        [
+          {
+            "node": "Lookup Change Order for Acceptance",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond CO Acceptance Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Change Order for Acceptance": {
+      "main": [
+        [
+          {
+            "node": "Is Change Order Found",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond CO Acceptance DB Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Change Order Found": {
+      "main": [
+        [
+          {
+            "node": "Is Token and Signer Authorized",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Change Order Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Token and Signer Authorized": {
+      "main": [
+        [
+          {
+            "node": "Record CO Acceptance and Clear Hold",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond CO Acceptance Forbidden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record CO Acceptance and Clear Hold": {
+      "main": [
+        [
+          {
+            "node": "Email CO Acceptance Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond CO Acceptance DB Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email CO Acceptance Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Notify Sink CO Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sink CO Accepted": {
+      "main": [
+        [
+          {
+            "node": "Respond CO Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Client Change Order E-Acceptance Form": {
+      "main": [
+        [
+          {
+            "node": "Forward CO Acceptance Form to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capture Unhandled Agency Workflow Error": {
+      "main": [
+        [
+          {
+            "node": "Insert Agency Workflow Error Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Agency Workflow Error Log": {
+      "main": [
+        [
+          {
+            "node": "Notify Sink Agency Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "nodeGroups": [
+    {
+      "id": "273d05bd-cec8-4e9d-afa7-5264ed0003f6",
+      "name": "Build and Render Change Order PDF",
+      "nodeIds": [
+        "58ee8b21-fd10-4bb8-a347-615e71d203c1",
+        "c51c03b2-3bb4-4bd3-b3c9-e2cfb512e6d5",
+        "9d8b8e59-bb44-4ceb-b192-ca7692a350f6"
+      ],
+      "description": "Calculates NUMERIC(12,2) overage fee, places HOLD_AWAITING_CO, and renders Change Order PDF via Gotenberg."
+    },
+    {
+      "id": "e943acae-1d4b-4454-be74-398ab53216ad",
+      "name": "Dispatch Change Order PDF",
+      "nodeIds": [
+        "23b4fe87-ab87-480d-b066-b1c9041704b1",
+        "d283d109-99d6-48f3-a8a2-e0ff5b5dc6db",
+        "f9255071-8945-40e8-86e9-28d6b7cd2adb",
+        "00e39682-119d-4671-b7b5-62529be4a761"
+      ],
+      "description": "Emails Change Order PDF with acceptance token via Mailpit SMTP, updates Postgres key, and alerts ops sink."
+    },
+    {
+      "id": "0625a243-3354-4095-9dba-f5be23f076f7",
+      "name": "Notify and Confirm PM Sign-Off",
+      "nodeIds": [
+        "9e082c82-9ece-4cb5-91a4-089b53fc3e66",
+        "b4eb590f-e5aa-4d6f-8422-d67ca586a756"
+      ],
+      "description": "Posts PM countersignature status to agency ops sink and responds HTTP 200."
+    },
+    {
+      "id": "cfa03203-07de-441a-810f-1672cb40d438",
+      "name": "Confirm Client CO Acceptance",
+      "nodeIds": [
+        "bdb87303-3e3f-442d-a858-e3406393422d",
+        "cfb4f5de-b403-4563-aa04-f359f966f577",
+        "51bb5025-d3fd-4d76-81b7-2ff87db7870e"
+      ],
+      "description": "Sends acceptance receipt email, notifies team sink, and returns updated IN_PROGRESS_CO_APPROVED state."
+    },
+    {
+      "id": "b0b594c5-6a79-495f-8cc5-88eb9b65f07a",
+      "name": "Log Unhandled Agency Errors",
+      "nodeIds": [
+        "c58f72d4-97d3-4e0f-9543-b54ba5627a8a",
+        "42e400e0-bb5d-485c-82c3-94149a44af53"
+      ],
+      "description": "Persists unhandled Project 08 failures into proj08_agency.workflow_errors and posts to ops sink."
+    }
+  ],
+  "pinData": null,
+  "sourceWorkflowId": null,
+  "tags": [
+    {
+      "name": "agency-approval-gate"
+    },
+    {
+      "name": "subworkflow"
+    }
+  ],
+  "versionMetadata": {
+    "name": "Initial version",
+    "description": "Created with 40 nodes: When Called for Change Order, Compute Overage Fee and Place Hold, Build Change Order HTML, Render Change Order PDF via Gotenberg, Name Change Order PDF Binary and 35 more"
   }
-]
+}

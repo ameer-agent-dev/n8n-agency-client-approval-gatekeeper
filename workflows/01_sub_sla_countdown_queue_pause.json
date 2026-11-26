@@ -1,1129 +1,1063 @@
-Postgres 16 is outside the supported range and receives compatibility support only. Upgrade to Postgres 17 or newer.
-Acquiring database migration lock...
-[
-  {
-    "updatedAt": "2026-11-26T16:26:51.393Z",
-    "createdAt": "2026-11-26T16:11:15.479Z",
-    "id": "SlTDCDhO78qGwvKE",
-    "name": "Monitor Client Feedback SLA and Queue Pause",
-    "description": "Sweeps proj08_agency.sla_timers for 24h reminder, 48h warning, and 72h breach thresholds (with test-mode seconds support), alerts Account Lead HITL, and processes /webhook/p08/sla-decision actions.",
-    "active": true,
-    "isArchived": false,
-    "nodes": [
-      {
-        "id": "600f0dd5-2a87-4838-b907-279a60043836",
-        "name": "Run Scheduled SLA Countdown Sweep",
-        "type": "n8n-nodes-base.scheduleTrigger",
-        "typeVersion": 1.3,
-        "position": [
-          0,
-          0
-        ],
-        "parameters": {
-          "rule": {
-            "interval": [
-              {
-                "field": "minutes",
-                "minutesInterval": 15
-              }
-            ]
-          }
+{
+  "name": "[Agency Approval Gate] 2. Feedback SLA & Queue-Pause Monitor",
+  "description": "Sweeps proj08_agency.sla_timers for 24h reminder, 48h warning, and 72h breach thresholds (with test-mode seconds support), alerts Account Lead HITL, and processes /webhook/p08/sla-decision actions.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "600f0dd5-2a87-4838-b907-279a60043836",
+      "name": "Run Scheduled SLA Countdown Sweep",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "87dc9846-d3e3-429a-b0f1-41962aeb669d",
+      "name": "Advance Due SLA Timers (Scheduled)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        272,
+        128
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE proj08_agency.sla_timers SET escalation_stage = CASE WHEN NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL THEN 'BREACH_72H_PENDING_HITL' WHEN NOW() >= warning_48h_at AND warning_48h_sent_at IS NULL THEN 'WARNING_48H' WHEN NOW() >= reminder_24h_at AND reminder_24h_sent_at IS NULL THEN 'REMINDER_24H' ELSE escalation_stage END, sla_status = CASE WHEN NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL THEN 'AWAITING_HITL' ELSE sla_status END, reminder_24h_sent_at = CASE WHEN NOW() >= reminder_24h_at AND reminder_24h_sent_at IS NULL THEN NOW() ELSE reminder_24h_sent_at END, warning_48h_sent_at = CASE WHEN NOW() >= warning_48h_at AND warning_48h_sent_at IS NULL THEN NOW() ELSE warning_48h_sent_at END, breach_72h_sent_at = CASE WHEN NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL THEN NOW() ELSE breach_72h_sent_at END, updated_at = NOW() WHERE sla_status = 'RUNNING' AND ((NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL) OR (NOW() >= warning_48h_at AND warning_48h_sent_at IS NULL) OR (NOW() >= reminder_24h_at AND reminder_24h_sent_at IS NULL)) RETURNING id, milestone_id, milestone_code, approver_email, account_lead_email, escalation_stage, sla_status, reminder_24h_sent_at, warning_48h_sent_at, breach_72h_sent_at",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      }
+    },
+    {
+      "id": "ecc317cc-7908-45d6-be5c-60d9528587f1",
+      "name": "Filter Non-Empty SLA Escalations",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        128
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const rows = $input.all().filter((i) => Boolean(i.json && i.json.id));\nif (!rows.length) { return []; }\nreturn rows;"
+      }
+    },
+    {
+      "id": "2fd2733e-32ca-47e4-971a-06c8923c4c35",
+      "name": "Notify Sink Scheduled SLA Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        128
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'sla_scheduled_escalation', project: 'proj08_agency', timer_id: $json.id, milestone_code: $json.milestone_code, approver_email: $json.approver_email, account_lead_email: $json.account_lead_email, escalation_stage: $json.escalation_stage, sla_status: $json.sla_status, sla_decision_url: (($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/sla-decision'), actions: ['Send Queue-Pause Notice', 'Mark Deemed Approved', 'Extend 24h'], execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+        "options": {
+          "timeout": 6000
         }
       },
-      {
-        "id": "87dc9846-d3e3-429a-b0f1-41962aeb669d",
-        "name": "Advance Due SLA Timers (Scheduled)",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          272,
-          128
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "UPDATE proj08_agency.sla_timers SET escalation_stage = CASE WHEN NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL THEN 'BREACH_72H_PENDING_HITL' WHEN NOW() >= warning_48h_at AND warning_48h_sent_at IS NULL THEN 'WARNING_48H' WHEN NOW() >= reminder_24h_at AND reminder_24h_sent_at IS NULL THEN 'REMINDER_24H' ELSE escalation_stage END, sla_status = CASE WHEN NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL THEN 'AWAITING_HITL' ELSE sla_status END, reminder_24h_sent_at = CASE WHEN NOW() >= reminder_24h_at AND reminder_24h_sent_at IS NULL THEN NOW() ELSE reminder_24h_sent_at END, warning_48h_sent_at = CASE WHEN NOW() >= warning_48h_at AND warning_48h_sent_at IS NULL THEN NOW() ELSE warning_48h_sent_at END, breach_72h_sent_at = CASE WHEN NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL THEN NOW() ELSE breach_72h_sent_at END, updated_at = NOW() WHERE sla_status = 'RUNNING' AND ((NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL) OR (NOW() >= warning_48h_at AND warning_48h_sent_at IS NULL) OR (NOW() >= reminder_24h_at AND reminder_24h_sent_at IS NULL)) RETURNING id, milestone_id, milestone_code, approver_email, account_lead_email, escalation_stage, sla_status, reminder_24h_sent_at, warning_48h_sent_at, breach_72h_sent_at",
-          "options": {}
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "f8f86f13-138a-4595-894e-087120ada82b",
+      "name": "Receive On-Demand SLA Sweep Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        416
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "p08/sla-sweep",
+        "authentication": "none",
+        "responseMode": "responseNode"
+      },
+      "webhookId": "0a33ed06-7a8f-44b3-a458-7e14586455ae"
+    },
+    {
+      "id": "0aa0f25c-6473-4232-a2bc-46d35a6054e1",
+      "name": "Execute SLA Sweep in Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        416
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE proj08_agency.sla_timers SET escalation_stage = CASE WHEN NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL THEN 'BREACH_72H_PENDING_HITL' WHEN NOW() >= warning_48h_at AND warning_48h_sent_at IS NULL THEN 'WARNING_48H' WHEN NOW() >= reminder_24h_at AND reminder_24h_sent_at IS NULL THEN 'REMINDER_24H' ELSE escalation_stage END, sla_status = CASE WHEN NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL THEN 'AWAITING_HITL' ELSE sla_status END, reminder_24h_sent_at = CASE WHEN NOW() >= reminder_24h_at AND reminder_24h_sent_at IS NULL THEN NOW() ELSE reminder_24h_sent_at END, warning_48h_sent_at = CASE WHEN NOW() >= warning_48h_at AND warning_48h_sent_at IS NULL THEN NOW() ELSE warning_48h_sent_at END, breach_72h_sent_at = CASE WHEN NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL THEN NOW() ELSE breach_72h_sent_at END, updated_at = NOW() WHERE sla_status = 'RUNNING' AND ($1::text = '' OR milestone_code = $1::text) AND ((NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL) OR (NOW() >= warning_48h_at AND warning_48h_sent_at IS NULL) OR (NOW() >= reminder_24h_at AND reminder_24h_sent_at IS NULL)) RETURNING id, milestone_id, milestone_code, approver_email, account_lead_email, escalation_stage, sla_status, reminder_24h_sent_at, warning_48h_sent_at, breach_72h_sent_at",
+        "options": {
+          "queryReplacement": "={{ [String($('Receive On-Demand SLA Sweep Webhook').item.json.body?.milestone_code || '').trim()] }}"
         }
       },
-      {
-        "id": "ecc317cc-7908-45d6-be5c-60d9528587f1",
-        "name": "Filter Non-Empty SLA Escalations",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          496,
-          128
-        ],
-        "parameters": {
-          "mode": "runOnceForAllItems",
-          "language": "javaScript",
-          "jsCode": "const rows = $input.all().filter((i) => Boolean(i.json && i.json.id));\nif (!rows.length) { return []; }\nreturn rows;"
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
         }
       },
-      {
-        "id": "2fd2733e-32ca-47e4-971a-06c8923c4c35",
-        "name": "Notify Sink Scheduled SLA Alert",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          720,
-          128
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'sla_scheduled_escalation', project: 'proj08_agency', timer_id: $json.id, milestone_code: $json.milestone_code, approver_email: $json.approver_email, account_lead_email: $json.account_lead_email, escalation_stage: $json.escalation_stage, sla_status: $json.sla_status, sla_decision_url: 'http://localhost:5678/webhook/p08/sla-decision', actions: ['Send Queue-Pause Notice', 'Mark Deemed Approved', 'Extend 24h'], execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a1c19f3d-3954-49f0-b3a9-e10bfcd23d77",
+      "name": "Summarize SLA Sweep Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        320
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const valid = $input.all().filter((i) => Boolean(i.json && i.json.id)).map((i) => i.json);\nconst breached = valid.filter((r) => r.escalation_stage === 'BREACH_72H_PENDING_HITL');\nconst first = valid[0] || {};\nreturn [{\n  json: {\n    ok: true,\n    swept_count: valid.length,\n    breached_count: breached.length,\n    has_escalations: valid.length > 0,\n    primary_milestone_code: first.milestone_code || '',\n    primary_stage: first.escalation_stage || 'NONE',\n    primary_account_lead: first.account_lead_email || 'account.director@agency.local',\n    primary_approver_email: first.approver_email || '',\n    escalations: valid,\n    sla_decision_url: ((typeof $env !== 'undefined' ? ($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678') : 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/sla-decision'),\n    sla_decision_form_url: ((typeof $env !== 'undefined' ? ($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678') : 'http://n8n:5678').replace(/\\/+$/, '') + '/form/p08/sla-decision-form'),\n    execution_id: String($execution.id)\n  }\n}];"
+      }
+    },
+    {
+      "id": "bcb66d8d-9d72-45af-bc09-5b7096ba8f17",
+      "name": "Has SLA Escalations",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        320
+      ],
+      "parameters": {
+        "conditions": {
           "options": {
-            "timeout": 6000
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "f8f86f13-138a-4595-894e-087120ada82b",
-        "name": "Receive On-Demand SLA Sweep Webhook",
-        "type": "n8n-nodes-base.webhook",
-        "typeVersion": 2.2,
-        "position": [
-          0,
-          416
-        ],
-        "parameters": {
-          "httpMethod": "POST",
-          "path": "p08/sla-sweep",
-          "authentication": "none",
-          "responseMode": "responseNode"
-        },
-        "webhookId": "0a33ed06-7a8f-44b3-a458-7e14586455ae"
-      },
-      {
-        "id": "0aa0f25c-6473-4232-a2bc-46d35a6054e1",
-        "name": "Execute SLA Sweep in Postgres",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          224,
-          416
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "UPDATE proj08_agency.sla_timers SET escalation_stage = CASE WHEN NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL THEN 'BREACH_72H_PENDING_HITL' WHEN NOW() >= warning_48h_at AND warning_48h_sent_at IS NULL THEN 'WARNING_48H' WHEN NOW() >= reminder_24h_at AND reminder_24h_sent_at IS NULL THEN 'REMINDER_24H' ELSE escalation_stage END, sla_status = CASE WHEN NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL THEN 'AWAITING_HITL' ELSE sla_status END, reminder_24h_sent_at = CASE WHEN NOW() >= reminder_24h_at AND reminder_24h_sent_at IS NULL THEN NOW() ELSE reminder_24h_sent_at END, warning_48h_sent_at = CASE WHEN NOW() >= warning_48h_at AND warning_48h_sent_at IS NULL THEN NOW() ELSE warning_48h_sent_at END, breach_72h_sent_at = CASE WHEN NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL THEN NOW() ELSE breach_72h_sent_at END, updated_at = NOW() WHERE sla_status = 'RUNNING' AND ($1::text = '' OR milestone_code = $1::text) AND ((NOW() >= breach_72h_at AND breach_72h_sent_at IS NULL) OR (NOW() >= warning_48h_at AND warning_48h_sent_at IS NULL) OR (NOW() >= reminder_24h_at AND reminder_24h_sent_at IS NULL)) RETURNING id, milestone_id, milestone_code, approver_email, account_lead_email, escalation_stage, sla_status, reminder_24h_sent_at, warning_48h_sent_at, breach_72h_sent_at",
-          "options": {
-            "queryReplacement": "={{ [String($('Receive On-Demand SLA Sweep Webhook').item.json.body?.milestone_code || '').trim()] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "alwaysOutputData": true,
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "a1c19f3d-3954-49f0-b3a9-e10bfcd23d77",
-        "name": "Summarize SLA Sweep Results",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          448,
-          320
-        ],
-        "parameters": {
-          "mode": "runOnceForAllItems",
-          "language": "javaScript",
-          "jsCode": "const valid = $input.all().filter((i) => Boolean(i.json && i.json.id)).map((i) => i.json);\nconst breached = valid.filter((r) => r.escalation_stage === 'BREACH_72H_PENDING_HITL');\nconst first = valid[0] || {};\nreturn [{\n  json: {\n    ok: true,\n    swept_count: valid.length,\n    breached_count: breached.length,\n    has_escalations: valid.length > 0,\n    primary_milestone_code: first.milestone_code || '',\n    primary_stage: first.escalation_stage || 'NONE',\n    primary_account_lead: first.account_lead_email || 'account.director@agency.local',\n    primary_approver_email: first.approver_email || '',\n    escalations: valid,\n    sla_decision_url: 'http://localhost:5678/webhook/p08/sla-decision',\n    sla_decision_form_url: 'http://localhost:5678/form/p08/sla-decision-form',\n    execution_id: String($execution.id)\n  }\n}];"
-        }
-      },
-      {
-        "id": "bcb66d8d-9d72-45af-bc09-5b7096ba8f17",
-        "name": "Has SLA Escalations",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          672,
-          320
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ Boolean($('Summarize SLA Sweep Results').item.json.has_escalations) }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "208a6993-b329-4c4b-b91d-feddadd901f5",
-        "name": "Notify Sink SLA Escalation",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          944,
-          352
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'sla_escalation_triggered', project: 'proj08_agency', swept_count: $('Summarize SLA Sweep Results').item.json.swept_count, breached_count: $('Summarize SLA Sweep Results').item.json.breached_count, primary_milestone_code: $('Summarize SLA Sweep Results').item.json.primary_milestone_code, primary_stage: $('Summarize SLA Sweep Results').item.json.primary_stage, escalations: $('Summarize SLA Sweep Results').item.json.escalations, sla_decision_url: 'http://localhost:5678/webhook/p08/sla-decision', actions: ['Send Queue-Pause Notice', 'Mark Deemed Approved', 'Extend 24h'], execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
-          "options": {
-            "timeout": 6000
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "15e925bf-eb2b-4b9e-a2fd-fbfe62669ebb",
-        "name": "Email Account Lead SLA Alert",
-        "type": "n8n-nodes-base.emailSend",
-        "typeVersion": 2.1,
-        "position": [
-          1168,
-          352
-        ],
-        "parameters": {
-          "operation": "send",
-          "fromEmail": "agency-sla@agency.local",
-          "toEmail": "={{ $('Summarize SLA Sweep Results').item.json.primary_stage === 'BREACH_72H_PENDING_HITL' ? $('Summarize SLA Sweep Results').item.json.primary_account_lead : ($('Summarize SLA Sweep Results').item.json.primary_approver_email || $('Summarize SLA Sweep Results').item.json.primary_account_lead) }}",
-          "subject": "={{ 'SLA Alert [' + $('Summarize SLA Sweep Results').item.json.primary_stage + ']: Milestone ' + $('Summarize SLA Sweep Results').item.json.primary_milestone_code }}",
-          "emailFormat": "html",
-          "html": "={{ '<p>Automated Agency Feedback SLA Monitor detected stage <strong>' + $('Summarize SLA Sweep Results').item.json.primary_stage + '</strong> for milestone <strong>' + $('Summarize SLA Sweep Results').item.json.primary_milestone_code + '</strong>.</p><p><strong>Account Lead HITL Actions:</strong> <code>Send Queue-Pause Notice</code> | <code>Mark Deemed Approved</code> | <code>Extend 24h</code></p><p>Decision Webhook: <code>POST http://localhost:5678/webhook/p08/sla-decision</code><br/>Decision Form: <a href=\"http://localhost:5678/form/p08/sla-decision-form\">Open SLA HITL Form</a></p>' }}",
-          "options": {
-            "appendAttribution": false
-          }
-        },
-        "credentials": {
-          "smtp": {
-            "id": "cred_shared_smtp_01",
-            "name": "Shared Mailpit SMTP"
-          }
-        },
-        "onError": "continueRegularOutput",
-        "webhookId": "c790ad19-71ca-47fd-94a1-563b9de4e69c"
-      },
-      {
-        "id": "4e694c11-5b92-4451-ba28-43fbcee2530b",
-        "name": "Respond SLA Sweep Escalated",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1392,
-          352
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify($('Summarize SLA Sweep Results').item.json) }}",
-          "options": {
-            "responseCode": 200
-          }
-        }
-      },
-      {
-        "id": "3d52821d-1705-4290-8911-292d81ceea4a",
-        "name": "Respond SLA Sweep No Breaches",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1056,
-          416
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify($('Summarize SLA Sweep Results').item.json) }}",
-          "options": {
-            "responseCode": 200
-          }
-        }
-      },
-      {
-        "id": "fe485b14-33f8-48bb-b571-919e05b03ed8",
-        "name": "Respond SLA Sweep DB Error",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          448,
-          512
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'database_error', message: String($json.error || 'Failed to sweep SLA timers'), execution_id: String($execution.id) }) }}",
-          "options": {
-            "responseCode": 500
-          }
-        }
-      },
-      {
-        "id": "bec53df1-0979-48a7-8b52-367cb35c4d67",
-        "name": "Receive SLA HITL Decision Webhook",
-        "type": "n8n-nodes-base.webhook",
-        "typeVersion": 2.2,
-        "position": [
-          0,
-          1024
-        ],
-        "parameters": {
-          "httpMethod": "POST",
-          "path": "p08/sla-decision",
-          "authentication": "none",
-          "responseMode": "responseNode"
-        },
-        "webhookId": "f0cf7287-f8fb-48f9-bed9-1f94078d790b"
-      },
-      {
-        "id": "428af85b-1e9e-4934-b829-aea66decb391",
-        "name": "Validate SLA Decision Payload",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          224,
-          1024
-        ],
-        "parameters": {
-          "mode": "manual",
-          "includeOtherFields": false,
-          "assignments": {
-            "assignments": [
-              {
-                "id": "val",
-                "name": "validation",
-                "type": "object",
-                "value": "={{ (() => { const body = $('Receive SLA HITL Decision Webhook').item.json.body || $('Receive SLA HITL Decision Webhook').item.json || {}; const errors = []; const msCode = String(body.milestone_code || '').trim(); const decision = String(body.decision || '').trim(); const actor = String(body.actor || 'account.director@agency.local').trim(); const notes = String(body.notes || '').trim(); const allowed = ['Send Queue-Pause Notice', 'Mark Deemed Approved', 'Extend 24h']; if (!msCode) errors.push({ field: 'milestone_code', issue: 'required non-empty string' }); if (!allowed.includes(decision)) errors.push({ field: 'decision', issue: 'must be one of: Send Queue-Pause Notice, Mark Deemed Approved, Extend 24h' }); return { valid: errors.length === 0, milestone_code: msCode, decision, actor, notes, details: errors, requiredSchema: { milestone_code: 'string', decision: 'Send Queue-Pause Notice | Mark Deemed Approved | Extend 24h', actor: 'string (optional)', notes: 'string (optional)' } }; })() }}"
-              }
-            ]
-          }
-        }
-      },
-      {
-        "id": "bf1f123c-6dd2-43c1-9191-7941a2866483",
-        "name": "Is SLA Decision Valid",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          448,
-          1024
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ $('Validate SLA Decision Payload').item.json.validation.valid }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "c2552641-74a7-4a34-8a35-bce98ab77fc7",
-        "name": "Apply SLA Decision in Postgres",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          672,
-          928
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "WITH upd_sla AS (UPDATE proj08_agency.sla_timers SET sla_status = CASE WHEN $2::text = 'Send Queue-Pause Notice' THEN 'QUEUED_PAUSED' WHEN $2::text = 'Mark Deemed Approved' THEN 'DEEMED_APPROVED' ELSE 'RUNNING' END, escalation_stage = CASE WHEN $2::text = 'Send Queue-Pause Notice' THEN 'PAUSED_QUEUED' WHEN $2::text = 'Mark Deemed Approved' THEN 'DEEMED_APPROVED' ELSE 'EXTENDED_24H' END, breach_72h_at = CASE WHEN $2::text = 'Extend 24h' THEN NOW() + INTERVAL '24 hours' ELSE breach_72h_at END, breach_72h_sent_at = CASE WHEN $2::text = 'Extend 24h' THEN NULL ELSE breach_72h_sent_at END, hitl_decision = $2::text, hitl_decided_by = $3::text, hitl_decided_at = NOW(), metadata = metadata || jsonb_build_object('hitl_notes', $4::text), updated_at = NOW() WHERE milestone_code = $1::text RETURNING *), upd_ms AS (UPDATE proj08_agency.deliverable_milestones m SET status = CASE WHEN $2::text = 'Send Queue-Pause Notice' THEN 'QUEUED_PAUSED' WHEN $2::text = 'Mark Deemed Approved' THEN 'DEEMED_APPROVED' ELSE 'AWAITING_CLIENT_FEEDBACK' END, approved_at = CASE WHEN $2::text = 'Mark Deemed Approved' THEN NOW() ELSE m.approved_at END, approved_by = CASE WHEN $2::text = 'Mark Deemed Approved' THEN $3::text ELSE m.approved_by END, updated_at = NOW() FROM upd_sla s WHERE m.id = s.milestone_id RETURNING m.id, m.milestone_code, m.title, m.status) SELECT s.id AS sla_timer_id, s.milestone_code, m.title AS milestone_title, s.approver_email, s.account_lead_email, s.sla_status, s.escalation_stage, s.hitl_decision, s.hitl_decided_by, s.hitl_decided_at, s.breach_72h_at, m.status AS milestone_status FROM upd_sla s JOIN upd_ms m ON m.id = s.milestone_id",
-          "options": {
-            "queryReplacement": "={{ [$('Validate SLA Decision Payload').item.json.validation.milestone_code, $('Validate SLA Decision Payload').item.json.validation.decision, $('Validate SLA Decision Payload').item.json.validation.actor, $('Validate SLA Decision Payload').item.json.validation.notes] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "alwaysOutputData": true,
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "6c3b6c63-cbd2-4cd1-ba6c-4e6ac433537c",
-        "name": "Is SLA Timer Found",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          896,
-          832
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ Boolean($('Apply SLA Decision in Postgres').item.json.sla_timer_id) }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "35bc5185-dd8a-4f20-b6e8-24bd237b7533",
-        "name": "Email Client SLA Decision Notice",
-        "type": "n8n-nodes-base.emailSend",
-        "typeVersion": 2.1,
-        "position": [
-          1168,
-          864
-        ],
-        "parameters": {
-          "operation": "send",
-          "fromEmail": "agency-sla@agency.local",
-          "toEmail": "={{ $('Apply SLA Decision in Postgres').item.json.approver_email }}",
-          "subject": "={{ 'Milestone Status Notice [' + $('Apply SLA Decision in Postgres').item.json.milestone_status + ']: ' + $('Apply SLA Decision in Postgres').item.json.milestone_code }}",
-          "emailFormat": "html",
-          "html": "={{ '<p>Hello,</p><p>Following the 72-hour client feedback SLA window for milestone <strong>' + $('Apply SLA Decision in Postgres').item.json.milestone_code + '</strong> (' + $('Apply SLA Decision in Postgres').item.json.milestone_title + '), Account Lead <strong>' + $('Apply SLA Decision in Postgres').item.json.hitl_decided_by + '</strong> has applied decision: <strong>' + $('Apply SLA Decision in Postgres').item.json.hitl_decision + '</strong>.</p><p>Current Milestone Status: <strong>' + $('Apply SLA Decision in Postgres').item.json.milestone_status + '</strong>.</p>' }}",
-          "options": {
-            "appendAttribution": false
-          }
-        },
-        "credentials": {
-          "smtp": {
-            "id": "cred_shared_smtp_01",
-            "name": "Shared Mailpit SMTP"
-          }
-        },
-        "onError": "continueRegularOutput",
-        "webhookId": "17aa1d65-da51-44a2-9f5d-2dea5dff3bac"
-      },
-      {
-        "id": "8e51e4a7-43b5-49e0-ac85-d034f43c3a0c",
-        "name": "Notify Sink SLA Decision Applied",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          1392,
-          864
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'sla_hitl_decision_applied', project: 'proj08_agency', milestone_code: $('Apply SLA Decision in Postgres').item.json.milestone_code, decision: $('Apply SLA Decision in Postgres').item.json.hitl_decision, actor: $('Apply SLA Decision in Postgres').item.json.hitl_decided_by, milestone_status: $('Apply SLA Decision in Postgres').item.json.milestone_status, sla_status: $('Apply SLA Decision in Postgres').item.json.sla_status, escalation_stage: $('Apply SLA Decision in Postgres').item.json.escalation_stage, execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
-          "options": {
-            "timeout": 6000
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "a294711f-abba-49f4-adb1-ec25285f1184",
-        "name": "Respond SLA Decision Applied",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1616,
-          864
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: true, sla_timer_id: $('Apply SLA Decision in Postgres').item.json.sla_timer_id, milestone_code: $('Apply SLA Decision in Postgres').item.json.milestone_code, decision: $('Apply SLA Decision in Postgres').item.json.hitl_decision, actor: $('Apply SLA Decision in Postgres').item.json.hitl_decided_by, milestone_status: $('Apply SLA Decision in Postgres').item.json.milestone_status, sla_status: $('Apply SLA Decision in Postgres').item.json.sla_status, escalation_stage: $('Apply SLA Decision in Postgres').item.json.escalation_stage, hitl_decided_at: $('Apply SLA Decision in Postgres').item.json.hitl_decided_at, execution_id: String($execution.id) }) }}",
-          "options": {
-            "responseCode": 200
-          }
-        }
-      },
-      {
-        "id": "8b98e40b-2a09-4da9-9bbc-2be963399fa9",
-        "name": "Respond SLA Timer Not Found",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1280,
-          928
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'not_found', message: 'SLA timer not found for milestone_code', milestone_code: $('Validate SLA Decision Payload').item.json.validation.milestone_code }) }}",
-          "options": {
-            "responseCode": 404
-          }
-        }
-      },
-      {
-        "id": "d46e9acd-412d-4d5d-8813-d67f93c8c622",
-        "name": "Respond SLA Decision Validation Error",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          672,
-          1120
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Invalid SLA HITL decision payload', details: $('Validate SLA Decision Payload').item.json.validation.details, request_schema: $('Validate SLA Decision Payload').item.json.validation.requiredSchema }) }}",
-          "options": {
-            "responseCode": 400
-          }
-        }
-      },
-      {
-        "id": "a7d4c105-e0dd-455d-ad7b-6249740c9101",
-        "name": "Respond SLA Decision DB Error",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          896,
-          1024
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: false, error: 'database_error', message: String($json.error || 'Failed to apply SLA decision'), execution_id: String($execution.id) }) }}",
-          "options": {
-            "responseCode": 500
-          }
-        }
-      },
-      {
-        "id": "95b06a72-c78e-4492-b167-9db1554aef38",
-        "name": "Account Lead SLA Decision Form",
-        "type": "n8n-nodes-base.formTrigger",
-        "typeVersion": 2.6,
-        "position": [
-          0,
-          1344
-        ],
-        "parameters": {
-          "authentication": "none",
-          "formTitle": "Agency 72h SLA Breach Decision",
-          "formDescription": "Choose Queue-Pause, Deemed Approved, or 24h Extension for a breached client feedback milestone.",
-          "responseMode": "onReceived",
-          "formFields": {
-            "values": [
-              {
-                "fieldLabel": "Milestone Code",
-                "fieldName": "milestone_code",
-                "fieldType": "text",
-                "placeholder": "MS-HOMEPAGE-V1",
-                "requiredField": true
-              },
-              {
-                "fieldLabel": "Account Lead Decision",
-                "fieldName": "decision",
-                "fieldType": "dropdown",
-                "requiredField": true,
-                "fieldOptions": {
-                  "values": [
-                    {
-                      "option": "Send Queue-Pause Notice"
-                    },
-                    {
-                      "option": "Mark Deemed Approved"
-                    },
-                    {
-                      "option": "Extend 24h"
-                    }
-                  ]
-                }
-              },
-              {
-                "fieldLabel": "Account Lead Email",
-                "fieldName": "actor",
-                "fieldType": "email",
-                "placeholder": "account.director@agency.local",
-                "requiredField": true
-              },
-              {
-                "fieldLabel": "Decision Notes",
-                "fieldName": "notes",
-                "fieldType": "textarea",
-                "placeholder": "Optional context for client notice",
-                "requiredField": false
-              }
-            ]
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
           },
-          "options": {
-            "path": "p08/sla-decision-form",
-            "appendAttribution": false,
-            "buttonLabel": "Apply SLA Decision"
-          }
-        },
-        "webhookId": "3fbcaac7-a0c2-4bee-8249-fb397e86f2c2"
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($('Summarize SLA Sweep Results').item.json.has_escalations) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "208a6993-b329-4c4b-b91d-feddadd901f5",
+      "name": "Notify Sink SLA Escalation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        944,
+        352
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'sla_escalation_triggered', project: 'proj08_agency', swept_count: $('Summarize SLA Sweep Results').item.json.swept_count, breached_count: $('Summarize SLA Sweep Results').item.json.breached_count, primary_milestone_code: $('Summarize SLA Sweep Results').item.json.primary_milestone_code, primary_stage: $('Summarize SLA Sweep Results').item.json.primary_stage, escalations: $('Summarize SLA Sweep Results').item.json.escalations, sla_decision_url: (($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/sla-decision'), actions: ['Send Queue-Pause Notice', 'Mark Deemed Approved', 'Extend 24h'], execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+        "options": {
+          "timeout": 6000
+        }
       },
-      {
-        "id": "1491b876-e911-4fcd-b271-1f4e9976ef35",
-        "name": "Forward SLA Decision Form to Webhook",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          224,
-          1344
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "http://127.0.0.1:5678/webhook/p08/sla-decision",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ milestone_code: $json.milestone_code, decision: $json.decision, actor: $json.actor, notes: $json.notes || '' }) }}",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "15e925bf-eb2b-4b9e-a2fd-fbfe62669ebb",
+      "name": "Email Account Lead SLA Alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1168,
+        352
+      ],
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "agency-sla@agency.local",
+        "toEmail": "={{ $('Summarize SLA Sweep Results').item.json.primary_stage === 'BREACH_72H_PENDING_HITL' ? $('Summarize SLA Sweep Results').item.json.primary_account_lead : ($('Summarize SLA Sweep Results').item.json.primary_approver_email || $('Summarize SLA Sweep Results').item.json.primary_account_lead) }}",
+        "subject": "={{ 'SLA Alert [' + $('Summarize SLA Sweep Results').item.json.primary_stage + ']: Milestone ' + $('Summarize SLA Sweep Results').item.json.primary_milestone_code }}",
+        "emailFormat": "html",
+        "html": "={{ '<p>Automated Agency Feedback SLA Monitor detected stage <strong>' + $('Summarize SLA Sweep Results').item.json.primary_stage + '</strong> for milestone <strong>' + $('Summarize SLA Sweep Results').item.json.primary_milestone_code + '</strong>.</p><p><strong>Account Lead HITL Actions:</strong> <code>Send Queue-Pause Notice</code> | <code>Mark Deemed Approved</code> | <code>Extend 24h</code></p><p>Decision Webhook: <code>POST ' + ($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/sla-decision</code><br/>Decision Form: <a href=(($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + \"/form/p08/sla-decision-form\")>Open SLA HITL Form</a></p>' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "name": "SMTP"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "c790ad19-71ca-47fd-94a1-563b9de4e69c"
+    },
+    {
+      "id": "4e694c11-5b92-4451-ba28-43fbcee2530b",
+      "name": "Respond SLA Sweep Escalated",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1392,
+        352
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Summarize SLA Sweep Results').item.json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "3d52821d-1705-4290-8911-292d81ceea4a",
+      "name": "Respond SLA Sweep No Breaches",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1056,
+        416
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Summarize SLA Sweep Results').item.json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "fe485b14-33f8-48bb-b571-919e05b03ed8",
+      "name": "Respond SLA Sweep DB Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        448,
+        512
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'database_error', message: String($json.error || 'Failed to sweep SLA timers'), execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 500
+        }
+      }
+    },
+    {
+      "id": "bec53df1-0979-48a7-8b52-367cb35c4d67",
+      "name": "Receive SLA HITL Decision Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        1024
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "p08/sla-decision",
+        "authentication": "none",
+        "responseMode": "responseNode"
+      },
+      "webhookId": "f0cf7287-f8fb-48f9-bed9-1f94078d790b"
+    },
+    {
+      "id": "428af85b-1e9e-4934-b829-aea66decb391",
+      "name": "Validate SLA Decision Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        1024
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "val",
+              "name": "validation",
+              "type": "object",
+              "value": "={{ (() => { const body = $('Receive SLA HITL Decision Webhook').item.json.body || $('Receive SLA HITL Decision Webhook').item.json || {}; const errors = []; const msCode = String(body.milestone_code || '').trim(); const decision = String(body.decision || '').trim(); const actor = String(body.actor || 'account.director@agency.local').trim(); const notes = String(body.notes || '').trim(); const allowed = ['Send Queue-Pause Notice', 'Mark Deemed Approved', 'Extend 24h']; if (!msCode) errors.push({ field: 'milestone_code', issue: 'required non-empty string' }); if (!allowed.includes(decision)) errors.push({ field: 'decision', issue: 'must be one of: Send Queue-Pause Notice, Mark Deemed Approved, Extend 24h' }); return { valid: errors.length === 0, milestone_code: msCode, decision, actor, notes, details: errors, requiredSchema: { milestone_code: 'string', decision: 'Send Queue-Pause Notice | Mark Deemed Approved | Extend 24h', actor: 'string (optional)', notes: 'string (optional)' } }; })() }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bf1f123c-6dd2-43c1-9191-7941a2866483",
+      "name": "Is SLA Decision Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        1024
+      ],
+      "parameters": {
+        "conditions": {
           "options": {
-            "timeout": 10000,
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate SLA Decision Payload').item.json.validation.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "c2552641-74a7-4a34-8a35-bce98ab77fc7",
+      "name": "Apply SLA Decision in Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        672,
+        928
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH upd_sla AS (UPDATE proj08_agency.sla_timers SET sla_status = CASE WHEN $2::text = 'Send Queue-Pause Notice' THEN 'QUEUED_PAUSED' WHEN $2::text = 'Mark Deemed Approved' THEN 'DEEMED_APPROVED' ELSE 'RUNNING' END, escalation_stage = CASE WHEN $2::text = 'Send Queue-Pause Notice' THEN 'PAUSED_QUEUED' WHEN $2::text = 'Mark Deemed Approved' THEN 'DEEMED_APPROVED' ELSE 'EXTENDED_24H' END, breach_72h_at = CASE WHEN $2::text = 'Extend 24h' THEN NOW() + INTERVAL '24 hours' ELSE breach_72h_at END, breach_72h_sent_at = CASE WHEN $2::text = 'Extend 24h' THEN NULL ELSE breach_72h_sent_at END, hitl_decision = $2::text, hitl_decided_by = $3::text, hitl_decided_at = NOW(), metadata = metadata || jsonb_build_object('hitl_notes', $4::text), updated_at = NOW() WHERE milestone_code = $1::text RETURNING *), upd_ms AS (UPDATE proj08_agency.deliverable_milestones m SET status = CASE WHEN $2::text = 'Send Queue-Pause Notice' THEN 'QUEUED_PAUSED' WHEN $2::text = 'Mark Deemed Approved' THEN 'DEEMED_APPROVED' ELSE 'AWAITING_CLIENT_FEEDBACK' END, approved_at = CASE WHEN $2::text = 'Mark Deemed Approved' THEN NOW() ELSE m.approved_at END, approved_by = CASE WHEN $2::text = 'Mark Deemed Approved' THEN $3::text ELSE m.approved_by END, updated_at = NOW() FROM upd_sla s WHERE m.id = s.milestone_id RETURNING m.id, m.milestone_code, m.title, m.status) SELECT s.id AS sla_timer_id, s.milestone_code, m.title AS milestone_title, s.approver_email, s.account_lead_email, s.sla_status, s.escalation_stage, s.hitl_decision, s.hitl_decided_by, s.hitl_decided_at, s.breach_72h_at, m.status AS milestone_status FROM upd_sla s JOIN upd_ms m ON m.id = s.milestone_id",
+        "options": {
+          "queryReplacement": "={{ [$('Validate SLA Decision Payload').item.json.validation.milestone_code, $('Validate SLA Decision Payload').item.json.validation.decision, $('Validate SLA Decision Payload').item.json.validation.actor, $('Validate SLA Decision Payload').item.json.validation.notes] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "6c3b6c63-cbd2-4cd1-ba6c-4e6ac433537c",
+      "name": "Is SLA Timer Found",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        832
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($('Apply SLA Decision in Postgres').item.json.sla_timer_id) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "35bc5185-dd8a-4f20-b6e8-24bd237b7533",
+      "name": "Email Client SLA Decision Notice",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1168,
+        864
+      ],
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "agency-sla@agency.local",
+        "toEmail": "={{ $('Apply SLA Decision in Postgres').item.json.approver_email }}",
+        "subject": "={{ 'Milestone Status Notice [' + $('Apply SLA Decision in Postgres').item.json.milestone_status + ']: ' + $('Apply SLA Decision in Postgres').item.json.milestone_code }}",
+        "emailFormat": "html",
+        "html": "={{ '<p>Hello,</p><p>Following the 72-hour client feedback SLA window for milestone <strong>' + $('Apply SLA Decision in Postgres').item.json.milestone_code + '</strong> (' + $('Apply SLA Decision in Postgres').item.json.milestone_title + '), Account Lead <strong>' + $('Apply SLA Decision in Postgres').item.json.hitl_decided_by + '</strong> has applied decision: <strong>' + $('Apply SLA Decision in Postgres').item.json.hitl_decision + '</strong>.</p><p>Current Milestone Status: <strong>' + $('Apply SLA Decision in Postgres').item.json.milestone_status + '</strong>.</p>' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "name": "SMTP"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "17aa1d65-da51-44a2-9f5d-2dea5dff3bac"
+    },
+    {
+      "id": "8e51e4a7-43b5-49e0-ac85-d034f43c3a0c",
+      "name": "Notify Sink SLA Decision Applied",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1392,
+        864
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'sla_hitl_decision_applied', project: 'proj08_agency', milestone_code: $('Apply SLA Decision in Postgres').item.json.milestone_code, decision: $('Apply SLA Decision in Postgres').item.json.hitl_decision, actor: $('Apply SLA Decision in Postgres').item.json.hitl_decided_by, milestone_status: $('Apply SLA Decision in Postgres').item.json.milestone_status, sla_status: $('Apply SLA Decision in Postgres').item.json.sla_status, escalation_stage: $('Apply SLA Decision in Postgres').item.json.escalation_stage, execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+        "options": {
+          "timeout": 6000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a294711f-abba-49f4-adb1-ec25285f1184",
+      "name": "Respond SLA Decision Applied",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1616,
+        864
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, sla_timer_id: $('Apply SLA Decision in Postgres').item.json.sla_timer_id, milestone_code: $('Apply SLA Decision in Postgres').item.json.milestone_code, decision: $('Apply SLA Decision in Postgres').item.json.hitl_decision, actor: $('Apply SLA Decision in Postgres').item.json.hitl_decided_by, milestone_status: $('Apply SLA Decision in Postgres').item.json.milestone_status, sla_status: $('Apply SLA Decision in Postgres').item.json.sla_status, escalation_stage: $('Apply SLA Decision in Postgres').item.json.escalation_stage, hitl_decided_at: $('Apply SLA Decision in Postgres').item.json.hitl_decided_at, execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "8b98e40b-2a09-4da9-9bbc-2be963399fa9",
+      "name": "Respond SLA Timer Not Found",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1280,
+        928
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'not_found', message: 'SLA timer not found for milestone_code', milestone_code: $('Validate SLA Decision Payload').item.json.validation.milestone_code }) }}",
+        "options": {
+          "responseCode": 404
+        }
+      }
+    },
+    {
+      "id": "d46e9acd-412d-4d5d-8813-d67f93c8c622",
+      "name": "Respond SLA Decision Validation Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        1120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Invalid SLA HITL decision payload', details: $('Validate SLA Decision Payload').item.json.validation.details, request_schema: $('Validate SLA Decision Payload').item.json.validation.requiredSchema }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "a7d4c105-e0dd-455d-ad7b-6249740c9101",
+      "name": "Respond SLA Decision DB Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        1024
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'database_error', message: String($json.error || 'Failed to apply SLA decision'), execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 500
+        }
+      }
+    },
+    {
+      "id": "95b06a72-c78e-4492-b167-9db1554aef38",
+      "name": "Account Lead SLA Decision Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        1344
+      ],
+      "parameters": {
+        "authentication": "none",
+        "formTitle": "Agency 72h SLA Breach Decision",
+        "formDescription": "Choose Queue-Pause, Deemed Approved, or 24h Extension for a breached client feedback milestone.",
+        "responseMode": "onReceived",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Milestone Code",
+              "fieldName": "milestone_code",
+              "fieldType": "text",
+              "placeholder": "MS-HOMEPAGE-V1",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Account Lead Decision",
+              "fieldName": "decision",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Send Queue-Pause Notice"
+                  },
+                  {
+                    "option": "Mark Deemed Approved"
+                  },
+                  {
+                    "option": "Extend 24h"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Account Lead Email",
+              "fieldName": "actor",
+              "fieldType": "email",
+              "placeholder": "account.director@agency.local",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Decision Notes",
+              "fieldName": "notes",
+              "fieldType": "textarea",
+              "placeholder": "Optional context for client notice",
+              "requiredField": false
+            }
+          ]
+        },
+        "options": {
+          "path": "p08/sla-decision-form",
+          "appendAttribution": false,
+          "buttonLabel": "Apply SLA Decision"
+        }
+      },
+      "webhookId": "3fbcaac7-a0c2-4bee-8249-fb397e86f2c2"
+    },
+    {
+      "id": "1491b876-e911-4fcd-b271-1f4e9976ef35",
+      "name": "Forward SLA Decision Form to Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        1344
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.N8N_INTERNAL_URL || $env.N8N_BASE_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/sla-decision' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ milestone_code: $json.milestone_code, decision: $json.decision, actor: $json.actor, notes: $json.notes || '' }) }}",
+        "options": {
+          "timeout": 10000,
+          "response": {
             "response": {
-              "response": {
-                "fullResponse": true,
-                "neverError": true,
-                "responseFormat": "json"
-              }
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
             }
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "8fd77c57-ec16-4ff2-9962-d8b33e285038",
-        "name": "When Called to Verify SLA Timer",
-        "type": "n8n-nodes-base.executeWorkflowTrigger",
-        "typeVersion": 1.3,
-        "position": [
-          0,
-          1568
-        ],
-        "parameters": {
-          "inputSource": "workflowInputs",
-          "workflowInputs": {
-            "values": [
-              {
-                "name": "milestone_code",
-                "type": "string"
-              },
-              {
-                "name": "trigger_source",
-                "type": "string"
-              }
-            ]
           }
         }
       },
-      {
-        "id": "c23de916-e649-4815-ba46-94648bd45571",
-        "name": "Fetch Initialized SLA Timer",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          272,
-          1696
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "SELECT id AS sla_timer_id, milestone_id, milestone_code, approver_email, account_lead_email, sla_status, escalation_stage, reminder_24h_at, warning_48h_at, breach_72h_at, test_mode_seconds FROM proj08_agency.sla_timers WHERE milestone_code = $1::text LIMIT 1",
-          "options": {
-            "queryReplacement": "={{ [String($('When Called to Verify SLA Timer').item.json.milestone_code || '').trim()] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        }
-      },
-      {
-        "id": "f389b8d2-a9dc-42a0-9cd0-b75a3371bacd",
-        "name": "Notify Sink SLA Timer Active",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          496,
-          1696
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'sla_timer_initialized', project: 'proj08_agency', sla_timer_id: $('Fetch Initialized SLA Timer').item.json.sla_timer_id, milestone_code: $('Fetch Initialized SLA Timer').item.json.milestone_code, sla_status: $('Fetch Initialized SLA Timer').item.json.sla_status, reminder_24h_at: $('Fetch Initialized SLA Timer').item.json.reminder_24h_at, warning_48h_at: $('Fetch Initialized SLA Timer').item.json.warning_48h_at, breach_72h_at: $('Fetch Initialized SLA Timer').item.json.breach_72h_at, sla_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
-          "options": {
-            "timeout": 6000
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "d62f7a3b-5271-44a5-a64a-02b15dc2436a",
-        "name": "Return SLA Timer Status",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          720,
-          1696
-        ],
-        "parameters": {
-          "mode": "manual",
-          "includeOtherFields": false,
-          "assignments": {
-            "assignments": [
-              {
-                "id": "ok",
-                "name": "ok",
-                "value": "={{ true }}",
-                "type": "boolean"
-              },
-              {
-                "id": "tid",
-                "name": "sla_timer_id",
-                "value": "={{ $('Fetch Initialized SLA Timer').item.json.sla_timer_id }}",
-                "type": "number"
-              },
-              {
-                "id": "mc",
-                "name": "milestone_code",
-                "value": "={{ $('Fetch Initialized SLA Timer').item.json.milestone_code }}",
-                "type": "string"
-              },
-              {
-                "id": "st",
-                "name": "sla_status",
-                "value": "={{ $('Fetch Initialized SLA Timer').item.json.sla_status }}",
-                "type": "string"
-              },
-              {
-                "id": "r24",
-                "name": "reminder_24h_at",
-                "value": "={{ $('Fetch Initialized SLA Timer').item.json.reminder_24h_at }}",
-                "type": "string"
-              },
-              {
-                "id": "w48",
-                "name": "warning_48h_at",
-                "value": "={{ $('Fetch Initialized SLA Timer').item.json.warning_48h_at }}",
-                "type": "string"
-              },
-              {
-                "id": "b72",
-                "name": "breach_72h_at",
-                "value": "={{ $('Fetch Initialized SLA Timer').item.json.breach_72h_at }}",
-                "type": "string"
-              },
-              {
-                "id": "ex",
-                "name": "sla_execution_id",
-                "value": "={{ String($execution.id) }}",
-                "type": "string"
-              }
-            ]
-          }
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "8fd77c57-ec16-4ff2-9962-d8b33e285038",
+      "name": "When Called to Verify SLA Timer",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        1568
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "milestone_code",
+              "type": "string"
+            },
+            {
+              "name": "trigger_source",
+              "type": "string"
+            }
+          ]
         }
       }
-    ],
-    "connections": {
-      "Run Scheduled SLA Countdown Sweep": {
-        "main": [
-          [
-            {
-              "node": "Advance Due SLA Timers (Scheduled)",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Advance Due SLA Timers (Scheduled)": {
-        "main": [
-          [
-            {
-              "node": "Filter Non-Empty SLA Escalations",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Filter Non-Empty SLA Escalations": {
-        "main": [
-          [
-            {
-              "node": "Notify Sink Scheduled SLA Alert",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Receive On-Demand SLA Sweep Webhook": {
-        "main": [
-          [
-            {
-              "node": "Execute SLA Sweep in Postgres",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Execute SLA Sweep in Postgres": {
-        "main": [
-          [
-            {
-              "node": "Summarize SLA Sweep Results",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond SLA Sweep DB Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Summarize SLA Sweep Results": {
-        "main": [
-          [
-            {
-              "node": "Has SLA Escalations",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Has SLA Escalations": {
-        "main": [
-          [
-            {
-              "node": "Notify Sink SLA Escalation",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond SLA Sweep No Breaches",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Notify Sink SLA Escalation": {
-        "main": [
-          [
-            {
-              "node": "Email Account Lead SLA Alert",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Email Account Lead SLA Alert": {
-        "main": [
-          [
-            {
-              "node": "Respond SLA Sweep Escalated",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Receive SLA HITL Decision Webhook": {
-        "main": [
-          [
-            {
-              "node": "Validate SLA Decision Payload",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Validate SLA Decision Payload": {
-        "main": [
-          [
-            {
-              "node": "Is SLA Decision Valid",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is SLA Decision Valid": {
-        "main": [
-          [
-            {
-              "node": "Apply SLA Decision in Postgres",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond SLA Decision Validation Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Apply SLA Decision in Postgres": {
-        "main": [
-          [
-            {
-              "node": "Is SLA Timer Found",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond SLA Decision DB Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is SLA Timer Found": {
-        "main": [
-          [
-            {
-              "node": "Email Client SLA Decision Notice",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond SLA Timer Not Found",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Email Client SLA Decision Notice": {
-        "main": [
-          [
-            {
-              "node": "Notify Sink SLA Decision Applied",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Notify Sink SLA Decision Applied": {
-        "main": [
-          [
-            {
-              "node": "Respond SLA Decision Applied",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Account Lead SLA Decision Form": {
-        "main": [
-          [
-            {
-              "node": "Forward SLA Decision Form to Webhook",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "When Called to Verify SLA Timer": {
-        "main": [
-          [
-            {
-              "node": "Fetch Initialized SLA Timer",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Fetch Initialized SLA Timer": {
-        "main": [
-          [
-            {
-              "node": "Notify Sink SLA Timer Active",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Notify Sink SLA Timer Active": {
-        "main": [
-          [
-            {
-              "node": "Return SLA Timer Status",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      }
     },
-    "settings": {
-      "executionOrder": "v1",
-      "availableInMCP": true,
-      "errorWorkflow": "uwiFeLx2h9zAyJ6m"
-    },
-    "staticData": {
-      "node:Run Scheduled SLA Countdown Sweep": {
-        "recurrenceRules": [
-          null
-        ],
-        "recurrenceRuleSignatures": [
-          null
-        ]
-      }
-    },
-    "meta": {
-      "aiBuilderAssisted": true,
-      "builderVariant": "mcp"
-    },
-    "nodeGroups": [
-      {
-        "id": "46350b30-6434-4258-925c-31ca64ee6257",
-        "name": "Scheduled SLA Sweep",
-        "nodeIds": [
-          "87dc9846-d3e3-429a-b0f1-41962aeb669d",
-          "ecc317cc-7908-45d6-be5c-60d9528587f1",
-          "2fd2733e-32ca-47e4-971a-06c8923c4c35"
-        ],
-        "description": "Advances due 24h/48h/72h timers, filters non-empty updates, and notifies the agency ops sink."
+    {
+      "id": "c23de916-e649-4815-ba46-94648bd45571",
+      "name": "Fetch Initialized SLA Timer",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        272,
+        1696
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id AS sla_timer_id, milestone_id, milestone_code, approver_email, account_lead_email, sla_status, escalation_stage, reminder_24h_at, warning_48h_at, breach_72h_at, test_mode_seconds FROM proj08_agency.sla_timers WHERE milestone_code = $1::text LIMIT 1",
+        "options": {
+          "queryReplacement": "={{ [String($('When Called to Verify SLA Timer').item.json.milestone_code || '').trim()] }}"
+        }
       },
-      {
-        "id": "bbc3c78a-3c6b-46cc-8996-c1bc4ff5716c",
-        "name": "Alert SLA Escalations",
-        "nodeIds": [
-          "208a6993-b329-4c4b-b91d-feddadd901f5",
-          "15e925bf-eb2b-4b9e-a2fd-fbfe62669ebb",
-          "4e694c11-5b92-4451-ba28-43fbcee2530b"
-        ],
-        "description": "Sends Account Lead HITL breach alert via Mailpit and mock-sink, then responds HTTP 200."
-      },
-      {
-        "id": "60cd6d06-b9e6-4aa0-946f-0d5d0aa2cef0",
-        "name": "Dispatch SLA Decision Notice",
-        "nodeIds": [
-          "35bc5185-dd8a-4f20-b6e8-24bd237b7533",
-          "8e51e4a7-43b5-49e0-ac85-d034f43c3a0c",
-          "a294711f-abba-49f4-adb1-ec25285f1184"
-        ],
-        "description": "Emails client Queue-Pause or Deemed-Approved notice, alerts ops sink, and responds HTTP 200."
-      },
-      {
-        "id": "7e46ae72-505a-48b7-a4a6-6955b69278ad",
-        "name": "Initialize SLA Tracking",
-        "nodeIds": [
-          "c23de916-e649-4815-ba46-94648bd45571",
-          "f389b8d2-a9dc-42a0-9cd0-b75a3371bacd",
-          "d62f7a3b-5271-44a5-a64a-02b15dc2436a"
-        ],
-        "description": "Confirms active SLA countdown thresholds for newly registered milestones and alerts ops sink."
-      }
-    ],
-    "pinData": null,
-    "versionId": "0f6d91d8-9786-4f45-a2ed-c9f9a130bfc2",
-    "activeVersionId": "0f6d91d8-9786-4f45-a2ed-c9f9a130bfc2",
-    "versionCounter": 2,
-    "triggerCount": 4,
-    "sourceWorkflowId": null,
-    "tags": [
-      {
-        "updatedAt": "2026-11-26T04:00:15.445Z",
-        "createdAt": "2026-11-26T04:00:15.445Z",
-        "id": "xPDPA8oc8k6z2tyT",
-        "name": "subworkflow"
-      },
-      {
-        "updatedAt": "2026-11-26T16:17:04.813Z",
-        "createdAt": "2026-11-26T16:17:04.813Z",
-        "id": "qk8UzX7jBlrTx5tq",
-        "name": "proj08"
-      },
-      {
-        "updatedAt": "2026-11-26T16:17:04.828Z",
-        "createdAt": "2026-11-26T16:17:04.828Z",
-        "id": "3oljuDW0ElVxb65M",
-        "name": "agency-sla"
-      },
-      {
-        "updatedAt": "2026-11-26T16:26:51.321Z",
-        "createdAt": "2026-11-26T16:26:51.321Z",
-        "id": "55OebGwgfECezbrm",
-        "name": "sla-monitor"
-      }
-    ],
-    "shared": [
-      {
-        "updatedAt": "2026-11-26T16:11:15.479Z",
-        "createdAt": "2026-11-26T16:11:15.479Z",
-        "role": "workflow:owner",
-        "workflowId": "SlTDCDhO78qGwvKE",
-        "projectId": "xijPJHRZH6z7wTq3",
-        "project": {
-          "updatedAt": "2026-11-26T02:47:41.107Z",
-          "createdAt": "2026-11-26T02:19:55.645Z",
-          "id": "xijPJHRZH6z7wTq3",
-          "name": "ameer hamza <ameerhamza.ec+10@gmail.com>",
-          "type": "personal",
-          "icon": null,
-          "description": null,
-          "customTelemetryTags": [],
-          "creatorId": "8820c1ff-f529-4ec8-8c96-81b320d0ac54"
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
         }
       }
-    ],
-    "versionMetadata": {
-      "name": "Initial version",
-      "description": "Created with 30 nodes: Run Scheduled SLA Countdown Sweep, Advance Due SLA Timers (Scheduled), Filter Non-Empty SLA Escalations, Notify Sink Scheduled SLA Alert, Receive On-Demand SLA Sweep Webhook and 25 more"
+    },
+    {
+      "id": "f389b8d2-a9dc-42a0-9cd0-b75a3371bacd",
+      "name": "Notify Sink SLA Timer Active",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        496,
+        1696
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p08' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'sla_timer_initialized', project: 'proj08_agency', sla_timer_id: $('Fetch Initialized SLA Timer').item.json.sla_timer_id, milestone_code: $('Fetch Initialized SLA Timer').item.json.milestone_code, sla_status: $('Fetch Initialized SLA Timer').item.json.sla_status, reminder_24h_at: $('Fetch Initialized SLA Timer').item.json.reminder_24h_at, warning_48h_at: $('Fetch Initialized SLA Timer').item.json.warning_48h_at, breach_72h_at: $('Fetch Initialized SLA Timer').item.json.breach_72h_at, sla_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+        "options": {
+          "timeout": 6000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d62f7a3b-5271-44a5-a64a-02b15dc2436a",
+      "name": "Return SLA Timer Status",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        720,
+        1696
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ok",
+              "name": "ok",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "tid",
+              "name": "sla_timer_id",
+              "value": "={{ $('Fetch Initialized SLA Timer').item.json.sla_timer_id }}",
+              "type": "number"
+            },
+            {
+              "id": "mc",
+              "name": "milestone_code",
+              "value": "={{ $('Fetch Initialized SLA Timer').item.json.milestone_code }}",
+              "type": "string"
+            },
+            {
+              "id": "st",
+              "name": "sla_status",
+              "value": "={{ $('Fetch Initialized SLA Timer').item.json.sla_status }}",
+              "type": "string"
+            },
+            {
+              "id": "r24",
+              "name": "reminder_24h_at",
+              "value": "={{ $('Fetch Initialized SLA Timer').item.json.reminder_24h_at }}",
+              "type": "string"
+            },
+            {
+              "id": "w48",
+              "name": "warning_48h_at",
+              "value": "={{ $('Fetch Initialized SLA Timer').item.json.warning_48h_at }}",
+              "type": "string"
+            },
+            {
+              "id": "b72",
+              "name": "breach_72h_at",
+              "value": "={{ $('Fetch Initialized SLA Timer').item.json.breach_72h_at }}",
+              "type": "string"
+            },
+            {
+              "id": "ex",
+              "name": "sla_execution_id",
+              "value": "={{ String($execution.id) }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
     }
+  ],
+  "connections": {
+    "Run Scheduled SLA Countdown Sweep": {
+      "main": [
+        [
+          {
+            "node": "Advance Due SLA Timers (Scheduled)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Advance Due SLA Timers (Scheduled)": {
+      "main": [
+        [
+          {
+            "node": "Filter Non-Empty SLA Escalations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Non-Empty SLA Escalations": {
+      "main": [
+        [
+          {
+            "node": "Notify Sink Scheduled SLA Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive On-Demand SLA Sweep Webhook": {
+      "main": [
+        [
+          {
+            "node": "Execute SLA Sweep in Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute SLA Sweep in Postgres": {
+      "main": [
+        [
+          {
+            "node": "Summarize SLA Sweep Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond SLA Sweep DB Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize SLA Sweep Results": {
+      "main": [
+        [
+          {
+            "node": "Has SLA Escalations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has SLA Escalations": {
+      "main": [
+        [
+          {
+            "node": "Notify Sink SLA Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond SLA Sweep No Breaches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sink SLA Escalation": {
+      "main": [
+        [
+          {
+            "node": "Email Account Lead SLA Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Account Lead SLA Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond SLA Sweep Escalated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive SLA HITL Decision Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate SLA Decision Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate SLA Decision Payload": {
+      "main": [
+        [
+          {
+            "node": "Is SLA Decision Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is SLA Decision Valid": {
+      "main": [
+        [
+          {
+            "node": "Apply SLA Decision in Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond SLA Decision Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply SLA Decision in Postgres": {
+      "main": [
+        [
+          {
+            "node": "Is SLA Timer Found",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond SLA Decision DB Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is SLA Timer Found": {
+      "main": [
+        [
+          {
+            "node": "Email Client SLA Decision Notice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond SLA Timer Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Client SLA Decision Notice": {
+      "main": [
+        [
+          {
+            "node": "Notify Sink SLA Decision Applied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sink SLA Decision Applied": {
+      "main": [
+        [
+          {
+            "node": "Respond SLA Decision Applied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Account Lead SLA Decision Form": {
+      "main": [
+        [
+          {
+            "node": "Forward SLA Decision Form to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Called to Verify SLA Timer": {
+      "main": [
+        [
+          {
+            "node": "Fetch Initialized SLA Timer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Initialized SLA Timer": {
+      "main": [
+        [
+          {
+            "node": "Notify Sink SLA Timer Active",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sink SLA Timer Active": {
+      "main": [
+        [
+          {
+            "node": "Return SLA Timer Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "__SUB3_WORKFLOW_ID__"
+  },
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "nodeGroups": [
+    {
+      "id": "46350b30-6434-4258-925c-31ca64ee6257",
+      "name": "Scheduled SLA Sweep",
+      "nodeIds": [
+        "87dc9846-d3e3-429a-b0f1-41962aeb669d",
+        "ecc317cc-7908-45d6-be5c-60d9528587f1",
+        "2fd2733e-32ca-47e4-971a-06c8923c4c35"
+      ],
+      "description": "Advances due 24h/48h/72h timers, filters non-empty updates, and notifies the agency ops sink."
+    },
+    {
+      "id": "bbc3c78a-3c6b-46cc-8996-c1bc4ff5716c",
+      "name": "Alert SLA Escalations",
+      "nodeIds": [
+        "208a6993-b329-4c4b-b91d-feddadd901f5",
+        "15e925bf-eb2b-4b9e-a2fd-fbfe62669ebb",
+        "4e694c11-5b92-4451-ba28-43fbcee2530b"
+      ],
+      "description": "Sends Account Lead HITL breach alert via Mailpit and mock-sink, then responds HTTP 200."
+    },
+    {
+      "id": "60cd6d06-b9e6-4aa0-946f-0d5d0aa2cef0",
+      "name": "Dispatch SLA Decision Notice",
+      "nodeIds": [
+        "35bc5185-dd8a-4f20-b6e8-24bd237b7533",
+        "8e51e4a7-43b5-49e0-ac85-d034f43c3a0c",
+        "a294711f-abba-49f4-adb1-ec25285f1184"
+      ],
+      "description": "Emails client Queue-Pause or Deemed-Approved notice, alerts ops sink, and responds HTTP 200."
+    },
+    {
+      "id": "7e46ae72-505a-48b7-a4a6-6955b69278ad",
+      "name": "Initialize SLA Tracking",
+      "nodeIds": [
+        "c23de916-e649-4815-ba46-94648bd45571",
+        "f389b8d2-a9dc-42a0-9cd0-b75a3371bacd",
+        "d62f7a3b-5271-44a5-a64a-02b15dc2436a"
+      ],
+      "description": "Confirms active SLA countdown thresholds for newly registered milestones and alerts ops sink."
+    }
+  ],
+  "pinData": null,
+  "sourceWorkflowId": null,
+  "tags": [
+    {
+      "name": "agency-approval-gate"
+    },
+    {
+      "name": "subworkflow"
+    }
+  ],
+  "versionMetadata": {
+    "name": "Initial version",
+    "description": "Created with 30 nodes: Run Scheduled SLA Countdown Sweep, Advance Due SLA Timers (Scheduled), Filter Non-Empty SLA Escalations, Notify Sink Scheduled SLA Alert, Receive On-Demand SLA Sweep Webhook and 25 more"
   }
-]
+}
