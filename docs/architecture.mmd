@@ -1,0 +1,11 @@
+flowchart TD
+    A["PM Submits Deliverable Milestone"] --> B["Register Locked Approver, Revision Cap, and 72h SLA Timer"]
+    B --> C["Email Tokenized Review Link to Authorized Approver"]
+    B --> D["Hourly SLA Monitor: 24h Reminder to 48h Warning to 72h Breach"]
+    D -->|72h Breach| E["Account Lead Decides: Queue-Pause Notice or Extend"]
+    C --> F{"Client Feedback Submission"}
+    F -->|Unauthorized Email| G["Reject with HTTP 403 and Alert PM"]
+    F -->|Approved| H["Render Gotenberg Approval Receipt PDF and Archive"]
+    F -->|Revision Within Cap| I["Increment Counter and Notify Production Team"]
+    F -->|Revision Over Cap| J["Place Hold, Calculate Overage Fee, Generate Change Order PDF"]
+    J --> K["PM Sign-Off and Client E-Acceptance Clears Hold"]

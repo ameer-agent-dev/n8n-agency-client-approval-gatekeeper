@@ -21,19 +21,15 @@ This n8n workflow turns contract terms into calm, automatic guardrails. Every de
 
 ## How It Works
 
-```mermaid
-flowchart TD
-    A["PM Submits Deliverable Milestone"] --> B["Register Locked Approver, Revision Cap, and 72h SLA Timer"]
-    B --> C["Email Tokenized Review Link to Authorized Approver"]
-    B --> D["Hourly SLA Monitor (24h Reminder -> 48h Warning -> 72h Breach)"]
-    D -->|"72h Breach"| E["Account Lead Decides: Send Queue-Pause Notice or Extend"]
-    C --> F{"Client Feedback Submission"}
-    F -->|"Unauthorized Email"| G["Reject with HTTP 403 and Alert PM"]
-    F -->|"Approved"| H["Render Gotenberg Approval Receipt PDF and Archive"]
-    F -->|"Revision Within Cap"| I["Increment Counter and Notify Production Team"]
-    F -->|"Revision Over Cap"| J["Place Hold, Calculate Overage Fee, and Generate Change Order PDF"]
-    J --> K["PM Sign-Off + Client E-Acceptance Clears Hold"]
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/architecture-light.svg">
+    <img alt="Architecture Diagram" src="docs/architecture-light.svg" width="100%">
+  </picture>
+</p>
+
+*Source: [docs/architecture.mmd](docs/architecture.mmd)*
 
 - **Single-approver enforcement:** Rejects feedback submitted by anyone other than the contracted primary approver email (HTTP 403) so side-channel requests never mutate project scope or burn revision counts.
 - **24h / 48h / 72h feedback SLA monitor:** Sends automatic reminders at 24h and 48h, then asks the Account Lead at 72h whether to pause sprint capacity (`QUEUED_PAUSED`) until feedback arrives.
