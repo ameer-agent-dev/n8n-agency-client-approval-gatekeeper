@@ -68,7 +68,9 @@
         "postgres": {
           "name": "Postgres"
         }
-      }
+      },
+      "notes": "Stores monetary figures in exact NUMERIC(12,2) columns to avoid float drift.",
+      "notesInFlow": true
     },
     {
       "id": "c51c03b2-3bb4-4bd3-b3c9-e2cfb512e6d5",
@@ -83,7 +85,9 @@
         "mode": "runOnceForAllItems",
         "language": "javaScript",
         "jsCode": "const co = $('Compute Overage Fee and Place Hold').first().json || {};\nif (!co.co_id) { throw new Error('CHANGE_ORDER_MILESTONE_NOT_FOUND'); }\nconst issuedAt = new Date().toISOString();\nconst esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nlet html = '<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>';\nhtml += 'body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:36px;line-height:1.5;}';\nhtml += 'h1{color:#1e3a8a;border-bottom:3px solid #2563eb;padding-bottom:10px;margin-bottom:8px;}';\nhtml += '.banner{background:#fff7ed;border:1px solid #fdba74;padding:14px;border-radius:6px;margin:16px 0;}';\nhtml += 'table{width:100%;border-collapse:collapse;margin-top:14px;}';\nhtml += 'th,td{border:1px solid #cbd5e1;padding:10px;text-align:left;}';\nhtml += 'th{background:#f1f5f9;width:38%;}';\nhtml += '.total{background:#eff6ff;font-weight:bold;font-size:15px;}';\nhtml += '.token{background:#f8fafc;border:1px dashed #64748b;padding:12px;margin-top:16px;font-family:monospace;font-size:12px;}';\nhtml += '.footer{margin-top:26px;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:10px;}';\nhtml += '</style></head><body>';\nhtml += '<h1>FORMAL SCOPE CHANGE ORDER</h1>';\nhtml += '<div class=\"banner\"><strong>Production Status:</strong> HOLD_AWAITING_CO (Production paused pending client e-acceptance)<br/>';\nhtml += '<strong>Change Order Code:</strong> ' + esc(co.co_code) + '<br/>';\nhtml += '<strong>Issued At (UTC):</strong> ' + esc(issuedAt) + '</div>';\nhtml += '<p>Prepared for <strong>' + esc(co.client_name) + '</strong> — Designated Approver: <strong>' + esc(co.approver_name) + '</strong> (' + esc(co.approver_email) + ').</p>';\nhtml += '<p>The requested revision cycle exceeds the included revision allowance under the Master Services Agreement. Production is held until this Change Order is e-accepted.</p>';\nhtml += '<table>';\nhtml += '<tr><th>Project</th><td>' + esc(co.project_code) + ' — ' + esc(co.project_name) + '</td></tr>';\nhtml += '<tr><th>Deliverable Milestone</th><td>' + esc(co.milestone_code) + ' — ' + esc(co.milestone_title) + '</td></tr>';\nhtml += '<tr><th>Revision Cap vs. Requested</th><td>Round ' + esc(co.revision_round_requested) + ' requested (' + esc(co.included_max_rounds) + ' included rounds exhausted)</td></tr>';\nhtml += '<tr><th>Contracted Rate Card</th><td>$' + esc(co.hourly_rate_str) + ' USD / hour</td></tr>';\nhtml += '<tr><th>Base Overage Revision Fee</th><td>$' + esc(co.base_overage_fee_str) + ' USD</td></tr>';\nhtml += '<tr><th>Additional Estimated Hours</th><td>' + esc(co.extra_hours_str) + ' hrs</td></tr>';\nhtml += '<tr class=\"total\"><th>Total Change Order Fee</th><td>$' + esc(co.overage_fee_str) + ' USD</td></tr>';\nhtml += '<tr><th>Requested Scope Notes</th><td>' + esc(co.scope_notes) + '</td></tr>';\nhtml += '</table>';\nhtml += '<div class=\"token\"><strong>Tokenized Client E-Acceptance</strong><br/>';\nhtml += 'Form URL: ' + ($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/form/p08/accept-co-form<br/>';\nhtml += 'Webhook: POST ' + ($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p08/accept-co<br/>';\nhtml += 'Change Order Code: ' + esc(co.co_code) + '<br/>';\nhtml += 'Acceptance Token: ' + esc(co.acceptance_token) + '</div>';\nhtml += '<div class=\"footer\">Generated deterministically by n8n Agency SLA & Revision-Cap Gatekeeper ($0/mo Gotenberg Chromium PDF Engine).</div>';\nhtml += '</body></html>';\nconst htmlBin = await this.helpers.prepareBinaryData(Buffer.from(html, 'utf8'), 'index.html', 'text/html');\nhtmlBin.fileName = 'index.html';\nhtmlBin.fileExtension = 'html';\nhtmlBin.mimeType = 'text/html';\nreturn [{ json: { co_id: co.co_id, co_code: co.co_code, issued_at: issuedAt }, binary: { index_html: htmlBin } }];"
-      }
+      },
+      "notes": "Builds escaped HTML so Gotenberg renders a clean, printable audit PDF.",
+      "notesInFlow": true
     },
     {
       "id": "9d8b8e59-bb44-4ceb-b192-ca7692a350f6",
@@ -120,7 +124,9 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 1000
+      "waitBetweenTries": 1000,
+      "notes": "Renders the HTML report into a deterministic PDF via local Gotenberg.",
+      "notesInFlow": true
     },
     {
       "id": "64da53ba-71ca-4d5f-9c9e-4fbea194d415",
@@ -135,7 +141,9 @@
         "mode": "runOnceForAllItems",
         "language": "javaScript",
         "jsCode": "const co = $('Compute Overage Fee and Place Hold').first().json;\nconst pdfBuf = await this.helpers.getBinaryDataBuffer(0, 'pdf_data');\nconst safeCo = String(co.co_code || 'CO').replace(/[^A-Za-z0-9_-]/g, '_');\nconst safeProj = String(co.project_code || 'PROJECT').replace(/[^A-Za-z0-9_-]/g, '_');\nconst fileName = 'change_order_' + safeCo + '.pdf';\nconst minioFolder = 'change-orders/' + safeProj;\nconst pdfBin = await this.helpers.prepareBinaryData(pdfBuf, fileName, 'application/pdf');\npdfBin.fileName = fileName;\npdfBin.fileExtension = 'pdf';\npdfBin.mimeType = 'application/pdf';\nreturn [{\n  json: {\n    co_id: co.co_id,\n    co_code: co.co_code,\n    milestone_id: co.milestone_id,\n    milestone_code: co.milestone_code,\n    milestone_title: co.milestone_title,\n    project_code: co.project_code,\n    client_name: co.client_name,\n    approver_name: co.approver_name,\n    approver_email: co.approver_email,\n    pm_email: co.pm_email,\n    revision_round_requested: co.revision_round_requested,\n    included_max_rounds: co.included_max_rounds,\n    hourly_rate_str: co.hourly_rate_str,\n    base_overage_fee_str: co.base_overage_fee_str,\n    overage_fee_str: co.overage_fee_str,\n    acceptance_token: co.acceptance_token,\n    file_name: fileName,\n    minio_folder: minioFolder,\n    pdf_minio_key: minioFolder + '/' + fileName,\n    pdf_size_bytes: pdfBuf.length\n  },\n  binary: { pdf_data: pdfBin }\n}];"
-      }
+      },
+      "notes": "Builds escaped HTML so Gotenberg renders a clean, printable audit PDF.",
+      "notesInFlow": true
     },
     {
       "id": "009b6bfa-a403-4ec5-8ccb-813d8de49107",
@@ -164,7 +172,9 @@
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Archives immutable PDF evidence in MinIO so audit artifacts survive container restarts.",
+      "notesInFlow": true
     },
     {
       "id": "99b5ac6d-a6c9-4eed-9abd-185e27254967",
@@ -209,7 +219,9 @@
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
-      "webhookId": "2f95011d-60eb-4777-b9a2-be366c7b3751"
+      "webhookId": "2f95011d-60eb-4777-b9a2-be366c7b3751",
+      "notes": "Delivers the signed PDF report off-system so evidence stays independent.",
+      "notesInFlow": true
     },
     {
       "id": "d283d109-99d6-48f3-a8a2-e0ff5b5dc6db",
@@ -231,7 +243,9 @@
         "postgres": {
           "name": "Postgres"
         }
-      }
+      },
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "f9255071-8945-40e8-86e9-28d6b7cd2adb",
@@ -256,7 +270,9 @@
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "00e39682-119d-4671-b7b5-62529be4a761",
@@ -422,7 +438,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Rejects malformed payloads early with HTTP 400 before touching storage.",
+      "notesInFlow": true
     },
     {
       "id": "467ff5fc-38a2-41ad-8bde-2ce7fede3563",
@@ -446,7 +464,9 @@
         }
       },
       "alwaysOutputData": true,
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "9873c7fc-3d91-4b94-ab1b-75a19a74907b",
@@ -497,7 +517,9 @@
           "timeout": 6000
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "b4eb590f-e5aa-4d6f-8422-d67ca586a756",
@@ -635,7 +657,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Rejects malformed payloads early with HTTP 400 before touching storage.",
+      "notesInFlow": true
     },
     {
       "id": "b9d0ff66-73bf-4264-8014-73789fbc0a55",
@@ -659,7 +683,9 @@
         }
       },
       "alwaysOutputData": true,
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "56621021-80f7-4289-8319-41127bd338d8",
@@ -740,7 +766,9 @@
           "name": "Postgres"
         }
       },
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "bdb87303-3e3f-442d-a858-e3406393422d",
@@ -768,7 +796,9 @@
         }
       },
       "onError": "continueRegularOutput",
-      "webhookId": "81db0075-68e7-4a42-8050-4ee7ebc0c438"
+      "webhookId": "81db0075-68e7-4a42-8050-4ee7ebc0c438",
+      "notes": "Sends the email notification with tokenized action links via configured SMTP.",
+      "notesInFlow": true
     },
     {
       "id": "cfb4f5de-b403-4563-aa04-f359f966f577",
@@ -790,7 +820,9 @@
           "timeout": 6000
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "51bb5025-d3fd-4d76-81b7-2ff87db7870e",
@@ -958,7 +990,9 @@
           }
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Forwards form submissions internally so webhook validation runs identically.",
+      "notesInFlow": true
     },
     {
       "id": "31b0e7f2-a08d-4ef4-a69a-9d275e5dacca",
@@ -969,7 +1003,9 @@
         0,
         1856
       ],
-      "parameters": {}
+      "parameters": {},
+      "notes": "Catches unhandled workflow crashes so failures are logged and alerted without silent drops.",
+      "notesInFlow": true
     },
     {
       "id": "c58f72d4-97d3-4e0f-9543-b54ba5627a8a",
@@ -992,7 +1028,9 @@
           "name": "Postgres"
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Uses ON CONFLICT deduplication so retried deliveries stay strictly idempotent.",
+      "notesInFlow": true
     },
     {
       "id": "42e400e0-bb5d-485c-82c3-94149a44af53",
@@ -1014,7 +1052,57 @@
           "timeout": 6000
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
+    },
+    {
+      "id": "a1796e8b-cd68-4a9d-9077-cc9440f178a4",
+      "name": "Section 1: Overage Fee & PDF",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -208
+      ],
+      "parameters": {
+        "content": "### 1. Overage Fee & PDF\nCalculates NUMERIC(12,2) fee from rate card and renders Change Order PDF.",
+        "width": 768,
+        "height": 144,
+        "color": 4
+      }
+    },
+    {
+      "id": "b2f8a9de-f41b-4ad9-8d93-0045c4a81aea",
+      "name": "Section 2: PM & Client Sign-Off",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        800,
+        -208
+      ],
+      "parameters": {
+        "content": "### 2. PM & Client Sign-Off\nRequires PM sign-off and tokenized client e-acceptance to clear hold.",
+        "width": 768,
+        "height": 144,
+        "color": 3
+      }
+    },
+    {
+      "id": "ff21e24b-7cdc-4058-98b3-039278e3ca0c",
+      "name": "Section 3: Error Handler",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        -208
+      ],
+      "parameters": {
+        "content": "### 3. Error Handler\nCaptures rendering, email, or database failures safely.",
+        "width": 768,
+        "height": 144,
+        "color": 7
+      }
     }
   ],
   "connections": {

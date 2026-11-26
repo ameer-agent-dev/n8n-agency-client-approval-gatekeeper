@@ -95,7 +95,9 @@
         }
       },
       "alwaysOutputData": true,
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Verifies the locked single approver and revision cap in Postgres.",
+      "notesInFlow": true
     },
     {
       "id": "dbb1024d-7a7b-4efc-bb0f-3c07c46aa35a",
@@ -206,7 +208,9 @@
           "name": "Postgres"
         }
       },
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Verifies the locked single approver and revision cap in Postgres.",
+      "notesInFlow": true
     },
     {
       "id": "98b09f67-5ae9-4485-97f6-cfa1d42f5879",
@@ -221,7 +225,9 @@
         "mode": "runOnceForAllItems",
         "language": "javaScript",
         "jsCode": "const ms = $('Lookup Milestone and Single Approver').first().json;\nconst app = $('Mark Milestone Approved in Postgres').first().json;\nconst val = $('Validate Client Feedback Payload').first().json.validation;\nconst esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nlet html = '<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>';\nhtml += 'body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:36px;line-height:1.5;}';\nhtml += 'h1{color:#065f46;border-bottom:3px solid #10b981;padding-bottom:10px;margin-bottom:8px;}';\nhtml += '.badge{background:#ecfdf5;border:1px solid #6ee7b7;padding:14px;border-radius:6px;margin:16px 0;}';\nhtml += 'table{width:100%;border-collapse:collapse;margin-top:16px;}';\nhtml += 'th,td{border:1px solid #cbd5e1;padding:10px;text-align:left;}';\nhtml += 'th{background:#f1f5f9;width:36%;}';\nhtml += '.footer{margin-top:26px;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:10px;}';\nhtml += '</style></head><body>';\nhtml += '<h1>FORMAL MILESTONE APPROVAL RECEIPT</h1>';\nhtml += '<div class=\"badge\"><strong>Status:</strong> APPROVED (Final Deliverable Sign-Off Recorded)<br/>';\nhtml += '<strong>Approved At (UTC):</strong> ' + esc(app.approved_at) + '<br/>';\nhtml += '<strong>Audit Execution ID:</strong> ' + esc($execution.id) + '</div>';\nhtml += '<p>This document certifies that the designated single approver has formally approved the deliverable milestone listed below.</p>';\nhtml += '<table>';\nhtml += '<tr><th>Client</th><td>' + esc(ms.client_name) + '</td></tr>';\nhtml += '<tr><th>Project</th><td>' + esc(ms.project_code) + ' — ' + esc(ms.project_name) + '</td></tr>';\nhtml += '<tr><th>Milestone</th><td>' + esc(ms.milestone_code) + ' — ' + esc(ms.milestone_title) + '</td></tr>';\nhtml += '<tr><th>Deliverable URL</th><td>' + esc(ms.deliverable_url) + '</td></tr>';\nhtml += '<tr><th>Designated Approver</th><td>' + esc(ms.approver_name) + ' (' + esc(app.approved_by) + ')</td></tr>';\nhtml += '<tr><th>Revision Rounds Used</th><td>' + esc(app.revision_count) + ' / ' + esc(app.max_rounds) + '</td></tr>';\nhtml += '<tr><th>Approval Notes</th><td>' + esc(val.feedback_summary || 'Approved as delivered') + '</td></tr>';\nhtml += '</table>';\nhtml += '<div class=\"footer\">Generated deterministically by n8n Agency SLA & Revision-Cap Gatekeeper ($0/mo Gotenberg Chromium PDF Engine).</div>';\nhtml += '</body></html>';\nconst htmlBin = await this.helpers.prepareBinaryData(Buffer.from(html, 'utf8'), 'index.html', 'text/html');\nhtmlBin.fileName = 'index.html';\nhtmlBin.fileExtension = 'html';\nhtmlBin.mimeType = 'text/html';\nreturn [{ json: { milestone_id: app.id, milestone_code: app.milestone_code }, binary: { index_html: htmlBin } }];"
-      }
+      },
+      "notes": "Builds escaped HTML so Gotenberg renders a clean, printable audit PDF.",
+      "notesInFlow": true
     },
     {
       "id": "de150b43-944b-4e55-87bf-5630342c1516",
@@ -259,7 +265,9 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000,
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Renders the HTML report into a deterministic PDF via local Gotenberg.",
+      "notesInFlow": true
     },
     {
       "id": "6bb976e6-2550-4f9b-88a6-8eeb51c617fd",
@@ -274,7 +282,9 @@
         "mode": "runOnceForAllItems",
         "language": "javaScript",
         "jsCode": "const app = $('Mark Milestone Approved in Postgres').first().json;\nconst ms = $('Lookup Milestone and Single Approver').first().json;\nconst pdfBuf = await this.helpers.getBinaryDataBuffer(0, 'pdf_data');\nconst safeMs = String(app.milestone_code || 'MS').replace(/[^A-Za-z0-9_-]/g, '_');\nconst safeProj = String(app.project_code || 'PROJECT').replace(/[^A-Za-z0-9_-]/g, '_');\nconst execId = String($execution.id || Date.now());\nconst fileName = 'approval_receipt_' + safeMs + '_' + execId + '.pdf';\nconst minioFolder = 'approval-receipts/' + safeProj;\nconst pdfBin = await this.helpers.prepareBinaryData(pdfBuf, fileName, 'application/pdf');\npdfBin.fileName = fileName;\npdfBin.fileExtension = 'pdf';\npdfBin.mimeType = 'application/pdf';\nreturn [{\n  json: {\n    milestone_id: app.id,\n    milestone_code: app.milestone_code,\n    project_code: app.project_code,\n    approver_name: ms.approver_name,\n    approver_email: app.approver_email,\n    approved_at: app.approved_at,\n    revision_count: app.revision_count,\n    max_rounds: app.max_rounds,\n    file_name: fileName,\n    minio_folder: minioFolder,\n    approval_pdf_minio_key: minioFolder + '/' + fileName,\n    pdf_size_bytes: pdfBuf.length\n  },\n  binary: { pdf_data: pdfBin }\n}];"
-      }
+      },
+      "notes": "Builds escaped HTML so Gotenberg renders a clean, printable audit PDF.",
+      "notesInFlow": true
     },
     {
       "id": "da13474e-8877-4fa6-b04b-afb229275a5e",
@@ -303,7 +313,9 @@
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Archives immutable PDF evidence in MinIO so audit artifacts survive container restarts.",
+      "notesInFlow": true
     },
     {
       "id": "1e3124b1-4cab-48b2-87dd-c539e6c34af4",
@@ -369,7 +381,9 @@
           "name": "Postgres"
         }
       },
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "6e4883ce-0589-4c76-918a-e03eb92b0df9",
@@ -397,7 +411,9 @@
         }
       },
       "onError": "continueRegularOutput",
-      "webhookId": "6209c2c2-54a8-45a9-94d5-e872c5e3a8b1"
+      "webhookId": "6209c2c2-54a8-45a9-94d5-e872c5e3a8b1",
+      "notes": "Sends the email notification with tokenized action links via configured SMTP.",
+      "notesInFlow": true
     },
     {
       "id": "e90621a5-321a-4fc5-9642-9a39344f073c",
@@ -419,7 +435,9 @@
           "timeout": 6000
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "df649ecb-c386-4be0-923e-08cfc66ef039",
@@ -459,7 +477,9 @@
           "name": "Postgres"
         }
       },
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "b394e582-4311-4b0e-913e-afac99f6d11e",
@@ -582,7 +602,9 @@
           "name": "Postgres"
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "9f9d9352-8c2d-4439-b8ff-66f44104f367",
@@ -622,7 +644,9 @@
           "name": "Postgres"
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "2edffe5d-363f-4258-ac89-aa04e123f00d",
@@ -650,7 +674,9 @@
         }
       },
       "onError": "continueRegularOutput",
-      "webhookId": "1a299d4e-0986-422d-8dbd-7ccc6f9414a3"
+      "webhookId": "1a299d4e-0986-422d-8dbd-7ccc6f9414a3",
+      "notes": "Sends the email notification with tokenized action links via configured SMTP.",
+      "notesInFlow": true
     },
     {
       "id": "c9431c67-ffb2-4c56-bf66-ee6c30f8b37b",
@@ -672,7 +698,9 @@
           "timeout": 6000
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "0339d6f6-ee15-40c2-a51f-f3a2d10ea90f",
@@ -778,7 +806,9 @@
           "name": "Postgres"
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "cd81b03c-ebab-4f47-92e3-4b4214d1d83f",
@@ -800,7 +830,9 @@
           "timeout": 6000
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "82bbf7cd-8cfc-4350-8623-fc2a4d190b1e",
@@ -933,7 +965,57 @@
           }
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Forwards form submissions internally so webhook validation runs identically.",
+      "notesInFlow": true
+    },
+    {
+      "id": "4d7c0037-fe19-4139-99d8-92263fe8c771",
+      "name": "Section 1: Single-Approver Guard",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -208
+      ],
+      "parameters": {
+        "content": "### 1. Single-Approver Guard\nBlocks unauthorized emails with HTTP 403 before touching scope.",
+        "width": 1472,
+        "height": 144,
+        "color": 3
+      }
+    },
+    {
+      "id": "665caff3-0edf-4d73-aa3b-90df121b7848",
+      "name": "Section 2: Approval Receipt PDF",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1504,
+        -208
+      ],
+      "parameters": {
+        "content": "### 2. Approval Receipt PDF\nRenders and archives a signed Gotenberg Approval Receipt on sign-off.",
+        "width": 1472,
+        "height": 144,
+        "color": 4
+      }
+    },
+    {
+      "id": "2c95add4-1e64-465f-be2a-b56bd333c73f",
+      "name": "Section 3: Revision Cap Check",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3008,
+        -208
+      ],
+      "parameters": {
+        "content": "### 3. Revision Cap Check\nIncrements included rounds or triggers a Change Order when exceeded.",
+        "width": 1472,
+        "height": 144,
+        "color": 5
+      }
     }
   ],
   "connections": {

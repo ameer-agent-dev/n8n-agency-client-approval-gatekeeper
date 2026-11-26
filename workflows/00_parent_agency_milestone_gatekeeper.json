@@ -71,7 +71,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Rejects malformed payloads early with HTTP 400 before touching storage.",
+      "notesInFlow": true
     },
     {
       "id": "71a58b91-63e6-4564-804b-0ae17910b7b8",
@@ -95,7 +97,9 @@
         }
       },
       "alwaysOutputData": true,
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Uses ON CONFLICT deduplication so retried deliveries stay strictly idempotent.",
+      "notesInFlow": true
     },
     {
       "id": "68b54f39-55e7-43d6-a8fa-f4717f7bc475",
@@ -124,7 +128,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Branches execution based on the validated guardrail condition.",
+      "notesInFlow": true
     },
     {
       "id": "68aa5d79-0f1a-45ee-81f4-75630420f8f6",
@@ -205,7 +211,9 @@
       "maxTries": 2,
       "waitBetweenTries": 1000,
       "onError": "continueRegularOutput",
-      "webhookId": "8314bef0-6b42-4753-8108-40c623ca7746"
+      "webhookId": "8314bef0-6b42-4753-8108-40c623ca7746",
+      "notes": "Sends the email notification with tokenized action links via configured SMTP.",
+      "notesInFlow": true
     },
     {
       "id": "93953b43-2eb6-47bd-b295-95d2818e367a",
@@ -227,7 +235,9 @@
           "timeout": 6000
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "fab5d7bd-4ed7-4b5d-8267-25920b0110d1",
@@ -385,7 +395,41 @@
           }
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Forwards form submissions internally so webhook validation runs identically.",
+      "notesInFlow": true
+    },
+    {
+      "id": "1b259908-648e-448f-a2a7-221834ad5013",
+      "name": "Section 1: Milestone Intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -112
+      ],
+      "parameters": {
+        "content": "### 1. Milestone Intake\nAccepts PM milestone submissions via webhook or n8n Form.",
+        "width": 1008,
+        "height": 144,
+        "color": 5
+      }
+    },
+    {
+      "id": "312a729c-ee11-4073-bd86-4f218723f905",
+      "name": "Section 2: Approver & Timer Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        -112
+      ],
+      "parameters": {
+        "content": "### 2. Approver & Timer Setup\nLocks single approver email, starts 72h SLA timer, and emails link.",
+        "width": 1008,
+        "height": 144,
+        "color": 4
+      }
     }
   ],
   "connections": {
